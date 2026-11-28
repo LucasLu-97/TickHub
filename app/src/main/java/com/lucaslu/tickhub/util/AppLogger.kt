@@ -23,7 +23,6 @@ object AppLogger {
     // Opt-in: default off. When off, nothing is written to disk (errors still
     // go to logcat). Users enable it in Settings only when troubleshooting.
     @Volatile var enabled: Boolean = false
-    fun setEnabled(value: Boolean) { enabled = value }
 
     private var writesSinceTrim = 0
     private const val TRIM_EVERY = 50 // readLines() rewrites the whole file — don't do it per line
