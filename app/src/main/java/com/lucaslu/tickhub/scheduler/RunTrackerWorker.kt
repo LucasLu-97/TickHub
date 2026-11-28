@@ -10,6 +10,7 @@ import androidx.work.workDataOf
 import com.lucaslu.tickhub.data.GhWorkflowRun
 import com.lucaslu.tickhub.data.TriggerLog
 import com.lucaslu.tickhub.network.ApiResult
+import com.lucaslu.tickhub.repository.AppRepository
 import com.lucaslu.tickhub.util.AppLogger
 import com.lucaslu.tickhub.util.NotificationHelper
 import java.time.Duration
