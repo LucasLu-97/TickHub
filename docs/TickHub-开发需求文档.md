@@ -1411,4 +1411,22 @@ CI 全绿，**45 个 JVM 单测**，二次审视复核关键修复通过。按�
 **状态**：tag v2.5.0 @cac93c19，APK 2.12MB，CI 全绿，已 adb 覆盖装到 com.lucas.tickhub（用户手机 v2.4.0→v2.5.0）。用户定性：终于完成。
 
 ---
+## 49. 五项审视发现修复 + 改后审视（2026-11-28，未发版）
+
+终审列出5项由用户评估，用户决定全改、改完不发版再审视。
+
+**5项修复**：
+① 时区resync补pending retry跳过保护（与holiday resync/syncAlarms一致）；
+② 401清token后同步UI登录态：AppGraph.peek()（不强制初始化，boot安全）+ updateLogin{LoginUiState()}；
+③ P0 guard重算清过期retry三字段（cancel同requestCode已一并撤闹钟，一致）；
+④ 抽 RuleEngine.shouldResyncHolidayRule 纯函数（含retry保护），+1单测（50单测）；
+⑤ 整洁：删未用import、proguard注释、README tag/轮询文案、文档versionCode。
+
+**改后两路审视**：①②③④全通过、无新引入编译/逻辑/线程问题。发现并修：③沿用的 status=ENABLED 会在并发禁用时复活规则→改 status=cur.status；README_EN轮询文案漏同步→补5/15/30s。CI全绿50单测。
+
+**剩余（用户已评估，保留不发版）**：P2-B 罕见——在途Worker拿旧token遇401会清掉用户刚换的新token（历史行为，窗口需3分钟内换账号+401）；另401只同步UI态未清DataStore logged_in_user（极端显示旧头像）。均极低概率、非核心签到路径。
+
+**状态**：修复在 main（HEAD bd34dead），未打tag、未发版，用户手机仍是 v2.5.0。待用户最终决定是否发版。
+
+---
 > 文档结束。任何与实现不一致之处，以「实际代码 + 本文档更新」为准；请接手人持续维护本文档。
