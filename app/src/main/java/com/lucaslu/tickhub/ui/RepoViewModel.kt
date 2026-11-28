@@ -32,10 +32,15 @@ class RepoViewModel(app: Application) : AndroidViewModel(app) {
         }
         c.setRepo(RepoUiState(scanning = true, message = "正在扫描仓库与工作流…"))
         viewModelScope.launch {
-            when (val result = c.repository.scan(token)) {
+            val before = c.repository.getRulesOnce().map { it.id }.toSet()
+            val result = c.repository.scan(token)
+            val after = c.repository.getRulesOnce().map { it.id }.toSet()
+            val removed = before - after
+            removed.forEach { c.alarmScheduler.cancel(it) } // no stale alarm for deleted workflows
+
+            when (result) {
                 is ApiResult.Error -> {
                     if (result.isUnauthorized) {
-                        // Token revoked: sign out so the user can re-authorize.
                         c.tokenStore.clearSync()
                         c.setLogin(LoginUiState())
                     } else {
@@ -46,10 +51,15 @@ class RepoViewModel(app: Application) : AndroidViewModel(app) {
                     }
                 }
                 is ApiResult.Success -> {
-                    c.setRepo(if (result.data == 0) RepoUiState(messageKey = "扫描完成")
+                    val base = if (result.data == 0) RepoUiState(messageKey = "扫描完成")
                     else RepoUiState(
                         messageKey = "扫描完成，{0} 个仓库的工作流读取失败",
                         messageArgs = listOf("${result.data}")
+                    )
+                    // Surface rule cleanup in the same message (don't overwrite it later).
+                    c.setRepo(if (removed.isEmpty()) base else base.copy(
+                        messageKey = "扫描完成，已删除 {0} 条关联规则",
+                        messageArgs = listOf("${removed.size}")
                     ))
                 }
             }

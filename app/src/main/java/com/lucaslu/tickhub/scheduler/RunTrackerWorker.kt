@@ -131,7 +131,14 @@ class RunTrackerWorker(appContext: Context, params: WorkerParameters) : Coroutin
                 applicationContext,
                 logId.hashCode(),
                 "TickHub · $statusText",
-                "${workflowNames.firstOrNull().orEmpty()}" + com.lucaslu.tickhub.util.L10n.tNow(" 用时 ") + "${durationMs / 1000}s",
+                if (workflowNames.size > 1) {
+                    com.lucaslu.tickhub.util.L10n.tFormat(
+                        "{0} 等 {1} 个工作流",
+                        listOf(workflowNames.first(), "${workflowNames.size}")
+                    ) + com.lucaslu.tickhub.util.L10n.tNow(" 用时 ") + "${durationMs / 1000}s"
+                } else {
+                    "${workflowNames.firstOrNull().orEmpty()}" + com.lucaslu.tickhub.util.L10n.tNow(" 用时 ") + "${durationMs / 1000}s"
+                },
                 success
             )
         }

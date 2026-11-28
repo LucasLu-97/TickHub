@@ -652,8 +652,7 @@ class AppRepository(private val context: Context, private val api: GitHubApi) {
                                 mergedWorkflows.add(
                                     wf.copy(
                                         repoId = repo.id,
-                                        selected = prevWfState[wf.id]?.selected ?: false,
-                                        remoteVisible = true
+                                        selected = prevWfState[wf.id]?.selected ?: false
                                     )
                                 )
                             }
@@ -667,7 +666,7 @@ class AppRepository(private val context: Context, private val api: GitHubApi) {
                             // transient network error orphans every rule on the repo.
                             failures++
                             previous.workflows.filter { it.repoId == repo.id }.forEach { old ->
-                                mergedWorkflows.add(old.copy(remoteVisible = false))
+                                mergedWorkflows.add(old)
                             }
                         }
                     }
@@ -683,6 +682,17 @@ class AppRepository(private val context: Context, private val api: GitHubApi) {
                     val scannedAt = System.currentTimeMillis()
                     prefs[snapshotKey] = json.encodeToString(ScanSnapshot(repos, workflows, scannedAt))
                     prefs[lastScanKey] = scannedAt
+
+                    // A workflow missing from a SUCCESSFULLY fetched repo list was
+                    // really deleted upstream. Drop rules that had no workflow left
+                    // (same semantics as unchecking in the UI) so no stale alarm
+                    // keeps firing 404s. Workflows kept due to a network failure
+                    // remain in `workflows` and are never treated as deleted.
+                    val survivingIds = workflows.map { it.id }.toSet()
+                    val keptRules = readRules(prefs).filter { rule ->
+                        rule.resolvedWorkflowIds().any { survivingIds.contains(it) }
+                    }
+                    prefs[rulesKey] = json.encodeToString(keptRules)
                 }
                 return ApiResult.Success(failures)
             }
