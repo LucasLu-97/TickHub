@@ -18,8 +18,12 @@ class TickHubApp : Application() {
             // graph is built — a background-only cold start (alarm/boot/worker)
             // never constructs SettingsState, so without this the switch would
             // silently fail in exactly the scenario it is needed for.
-            AppLogger.enabled = com.lucaslu.tickhub.di.AppServices
-                .get(this@TickHubApp).repository.debugLogEnabled.first()
+            // Defensive: a corrupt/unreadable preferences file must never crash
+            // Application.onCreate (that would kill ALL scheduled check-ins).
+            AppLogger.enabled = runCatching {
+                com.lucaslu.tickhub.di.AppServices.get(this@TickHubApp)
+                    .repository.debugLogEnabled.first()
+            }.getOrDefault(false)
         }
         AppLogger.init(this)
         AppLogger.i("App", "TickHub started, version=${packageManager.getPackageInfo(packageName, 0).versionName}, lang=${L10n.lang.value.code}")
