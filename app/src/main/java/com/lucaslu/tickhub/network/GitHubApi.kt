@@ -3,7 +3,6 @@ package com.lucaslu.tickhub.network
 import com.lucaslu.tickhub.data.ErrorBody
 import com.lucaslu.tickhub.BuildConfig
 import com.lucaslu.tickhub.data.DeviceCodeResponse
-import com.lucaslu.tickhub.data.GhOwner
 import com.lucaslu.tickhub.data.GhRepo
 import com.lucaslu.tickhub.data.GhUser
 import com.lucaslu.tickhub.data.GhWorkflow

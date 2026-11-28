@@ -33,7 +33,6 @@ import com.lucaslu.tickhub.data.WorkflowItem
 import com.lucaslu.tickhub.domain.RuleEngine
 import com.lucaslu.tickhub.util.Haptics
 import java.time.LocalDate
-import java.time.LocalDateTime
 import java.util.UUID
 
 @Suppress("DEPRECATION")
