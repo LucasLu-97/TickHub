@@ -59,8 +59,8 @@ class SettingsState(
         scope, SharingStarted.Eagerly, initialValue = initial.debugLog
     ).also { flow ->
         // Keep the logger flag in sync for non-Compose/background code.
-        com.lucaslu.tickhub.util.AppLogger.setEnabled(initial.debugLog)
-        scope.launch { flow.collect { com.lucaslu.tickhub.util.AppLogger.setEnabled(it) } }
+        com.lucaslu.tickhub.util.AppLogger.enabled = initial.debugLog
+        scope.launch { flow.collect { com.lucaslu.tickhub.util.AppLogger.enabled = it } }
     }
 
     /** Cycle 0=light, 1=dark, 2=system. Atomic in DataStore; stateIn mirrors back. */
