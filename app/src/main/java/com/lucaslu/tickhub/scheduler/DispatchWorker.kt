@@ -27,7 +27,7 @@ class DispatchWorker(appContext: Context, params: WorkerParameters) : CoroutineW
         val chainDepth = inputData.getInt(KEY_CHAIN_DEPTH, 0)
         AppLogger.i("Worker", "START rule=${ruleId.take(8)} makeup=$isMakeup attempt=$runAttemptCount")
 
-        val engine = DispatchEngine(applicationContext)
+        val engine = com.lucaslu.tickhub.di.AppServices.get(applicationContext as android.app.Application).dispatchEngine
         val wakeLock = engine.acquireWakeLock("dispatch-$ruleId")
         return try {
             engine.markRunning(ruleId, System.currentTimeMillis()) // inside try: no wake-lock leak if it throws

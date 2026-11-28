@@ -8,11 +8,8 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import com.lucaslu.tickhub.data.GhWorkflowRun
-import com.lucaslu.tickhub.data.TokenStore
 import com.lucaslu.tickhub.data.TriggerLog
 import com.lucaslu.tickhub.network.ApiResult
-import com.lucaslu.tickhub.network.GitHubApi
-import com.lucaslu.tickhub.repository.AppRepository
 import com.lucaslu.tickhub.util.AppLogger
 import com.lucaslu.tickhub.util.NotificationHelper
 import java.time.Duration
@@ -33,9 +30,10 @@ class RunTrackerWorker(appContext: Context, params: WorkerParameters) : Coroutin
         val logId = inputData.getString(KEY_LOG_ID) ?: return Result.failure()
         val ruleId = inputData.getString(KEY_RULE_ID) ?: return Result.failure()
         val poll = inputData.getInt(KEY_POLL, 0)
-        val token = TokenStore(applicationContext).getToken() ?: return Result.failure()
-        val api = GitHubApi()
-        val repo = AppRepository(applicationContext, api)
+        val services = com.lucaslu.tickhub.di.AppServices.get(applicationContext as android.app.Application)
+        val token = services.tokenStore.getToken() ?: return Result.failure()
+        val api = services.api
+        val repo = services.repository
         val log: TriggerLog? = repo.getLogsOnce().firstOrNull { it.id == logId }
         val rule = repo.getRuleOnce(ruleId)
         val firedAt = log?.firedAt ?: System.currentTimeMillis()

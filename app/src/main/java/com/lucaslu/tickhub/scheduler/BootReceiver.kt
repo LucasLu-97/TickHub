@@ -4,8 +4,6 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import com.lucaslu.tickhub.data.RuleStatus
-import com.lucaslu.tickhub.network.GitHubApi
-import com.lucaslu.tickhub.repository.AppRepository
 import com.lucaslu.tickhub.util.AppLogger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -21,9 +19,10 @@ class BootReceiver : BroadcastReceiver() {
         val pending = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                val repository = AppRepository(context.applicationContext, GitHubApi())
-                val scheduler = AlarmScheduler(context.applicationContext)
-                val engine = DispatchEngine(context.applicationContext)
+                val services = com.lucaslu.tickhub.di.AppServices.get(context.applicationContext as android.app.Application)
+                val repository = services.repository
+                val scheduler = services.alarmScheduler
+                val engine = services.dispatchEngine
                 val enabled = repository.getRulesOnce().filter { it.status == RuleStatus.ENABLED }
                 AppLogger.i("Boot", "device rebooted, re-scheduling ${enabled.size} enabled rules")
                 val now = System.currentTimeMillis()

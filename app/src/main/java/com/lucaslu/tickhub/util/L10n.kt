@@ -1,9 +1,6 @@
 package com.lucaslu.tickhub.util
 
 import android.content.Context
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -14,8 +11,9 @@ import kotlinx.coroutines.flow.StateFlow
 /**
  * App-level localization. Keys are the original Chinese strings (readable in code);
  * values map to English. Language is independent of the system locale and stored
- * in DataStore. Composables use [t] so they recompose on switch; non-UI code uses
- * [tNow] which reads the current language synchronously.
+ * in DataStore. Non-UI code uses [tNow]/[tFormat]; Compose UI uses the top-level
+ * [t] in L10nCompose.kt so it recomposes on language switch.
+ * This file has NO Compose dependency so network/data layers can use it.
  */
 object L10n {
     enum class Lang(val code: String) { ZH("zh"), EN("en") }
@@ -218,11 +216,4 @@ object L10n {
         "仓库名无效：" to "Invalid repo name: ",
         "工作流执行失败（GitHub 结论）" to "Workflow run failed (GitHub conclusion)",
     )
-}
-
-/** Composable lookup: recomposes when language changes. */
-@Composable
-fun t(key: String): String {
-    val lang by L10n.lang.collectAsState()
-    return if (lang == L10n.Lang.EN) L10n.tEn(key) else key
 }

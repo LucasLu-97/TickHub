@@ -83,7 +83,7 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
      *  Bypasses the "already fetched" cache so toggling off/on really updates. */
     fun refreshHolidays() {
         viewModelScope.launch {
-            val result = com.lucaslu.tickhub.data.HolidayCalendar.refresh(getApplication(), force = true)
+            val result = com.lucaslu.tickhub.repository.HolidayCalendar.refresh(getApplication(), force = true)
             AppLogger.i("Holiday", "manual refresh result=${result.ok} years=${result.years}")
             // Only mark the year as fetched when NEXT year's data actually arrived;
             // otherwise the Dec-17 auto pull would be suppressed forever.
@@ -116,7 +116,7 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
             if (!c.repository.holidayEnabledOnce()) return@launch
             val today = java.time.LocalDate.now()
             val nextYear = today.year + 1
-            val nextData = com.lucaslu.tickhub.data.HolidayCalendar.load(getApplication(), nextYear)
+            val nextData = com.lucaslu.tickhub.repository.HolidayCalendar.load(getApplication(), nextYear)
             val alreadyFetched = c.repository.holidayAnnualFetchYearOnce() >= today.year
             val inWindow = today.monthValue == 12 && today.dayOfMonth >= 17
             // Primary window: Dec-17 onward. Keep the bounded Jan catch-up fallback
@@ -128,7 +128,7 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
             if (!inWindow && !janFallback) return@launch
             if (alreadyFetched && nextData.days.isNotEmpty()) return@launch
             AppLogger.i("Holiday", "annual refresh for $nextYear (inWindow=$inWindow, dataReady=${nextData.days.isNotEmpty()}, fetched=$alreadyFetched)")
-            val result = com.lucaslu.tickhub.data.HolidayCalendar.refresh(getApplication())
+            val result = com.lucaslu.tickhub.repository.HolidayCalendar.refresh(getApplication())
             if (janFallback) c.repository.markHolidayJanFallbackDone() // one attempt per January
             val nextFetched = result.years.contains(nextYear)
             if (nextFetched) {

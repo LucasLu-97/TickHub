@@ -1,10 +1,6 @@
 package com.lucaslu.tickhub.di
 
 import android.app.Application
-import com.lucaslu.tickhub.data.TokenStore
-import com.lucaslu.tickhub.network.GitHubApi
-import com.lucaslu.tickhub.repository.AppRepository
-import com.lucaslu.tickhub.scheduler.AlarmScheduler
 import com.lucaslu.tickhub.scheduler.DispatchEngine
 import com.lucaslu.tickhub.ui.AppUseCases
 import com.lucaslu.tickhub.ui.AuthState
@@ -27,15 +23,19 @@ import kotlinx.coroutines.flow.StateFlow
  */
 class AppGraph private constructor(val app: Application) {
 
-    val api = GitHubApi()
-    val tokenStore = TokenStore(app)
-    val repository = AppRepository(app, api)
-    val alarmScheduler = AlarmScheduler(app)
-    val dispatchEngine = DispatchEngine(app)
-
+    // Reuse the process-wide infrastructure container so the UI and background
+    // entry points share the exact same instances (no hand-built duplicates).
+    private val services = AppServices.get(app)
+    val api get() = services.api
+    val tokenStore get() = services.tokenStore
+    val repository get() = services.repository
+    val alarmScheduler get() = services.alarmScheduler
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     private val authState = AuthState(tokenStore)
+    // Inject UI-state sync as a callback: DispatchEngine (scheduler layer) stays
+    // independent of di/ui. Background entry points use the no-op default.
+    val dispatchEngine = DispatchEngine(app, onAuthExpired = { authState.updateLogin { LoginUiState() } })
     private val settings = SettingsState(repository)
     private val useCases = AppUseCases(app, repository, tokenStore, alarmScheduler, scope, authState)
 
@@ -81,9 +81,5 @@ class AppGraph private constructor(val app: Application) {
         fun get(app: Application): AppGraph = instance ?: synchronized(this) {
             instance ?: AppGraph(app).also { instance = it }
         }
-
-        /** Existing graph without creating one — safe from background workers
-         *  (e.g. boot-time 401) where forcing init would add startup cost. */
-        fun peek(): AppGraph? = instance
     }
 }

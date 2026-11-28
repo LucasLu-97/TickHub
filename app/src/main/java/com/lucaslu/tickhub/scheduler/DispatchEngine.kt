@@ -27,7 +27,12 @@ import kotlin.coroutines.resume
  * Flow: wait for network (with timeout) -> POST /dispatches (retry x3) ->
  * log result -> compute next fire -> reschedule.
  */
-class DispatchEngine(private val context: Context) {
+class DispatchEngine(
+    private val context: Context,
+    /** Injected by the composition root to reflect a revoked token in UI state.
+     *  Background entry points (boot/worker) pass no-op — they have no UI. */
+    private val onAuthExpired: () -> Unit = {}
+) {
 
     companion object {
         const val RETRY_DELAY_MS = DispatchPolicy.RETRY_DELAY_MS
@@ -451,12 +456,9 @@ class DispatchEngine(private val context: Context) {
         if (httpCode == 401) {
             AppLogger.w("Engine", "rule=${rule.id.take(8)} 401 unauthorized -> clear token, re-login required")
             tokenStore.clearSync() // next launch shows logged-out; no pointless retries
-            // Reflect the invalidation in the UI immediately when the graph is
-            // already alive (don't force-init on the boot path). Without this the
-            // screen kept showing "logged in" with a dead token until restart.
-            com.lucaslu.tickhub.di.AppGraph.peek()?.updateLogin {
-                com.lucaslu.tickhub.ui.LoginUiState()
-            }
+            // Tell the composition root to reflect the invalidation in UI state.
+            // No direct di/ui dependency here — the callback is injected.
+            onAuthExpired()
             // Make the invalidation visible now (not only on next launch), and
             // let the tap open the app so the user can re-authorize.
             com.lucaslu.tickhub.util.NotificationHelper.notifyAuthExpired(context)
