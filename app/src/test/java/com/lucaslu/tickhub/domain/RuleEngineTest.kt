@@ -3,6 +3,8 @@ package com.lucaslu.tickhub.domain
 import com.lucaslu.tickhub.data.Rule
 import com.lucaslu.tickhub.data.RuleType
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Test
 import java.time.LocalDateTime
