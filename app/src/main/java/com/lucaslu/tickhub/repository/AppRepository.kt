@@ -251,7 +251,7 @@ class AppRepository(private val context: Context, private val api: GitHubApi) {
     }
 
     /** Add a log. [tracking] is set atomically at insert time so a crash between
-     *  addLog and a separate markTracking cannot leave an untracked dispatched log. */
+     *  addLog and the tracker Worker keep a log tracked from the very first poll. */
     suspend fun addLog(log: TriggerLog, tracking: Boolean = false) {
         context.dataStore.edit { prefs ->
             val current = readLogs(prefs).toMutableList()
@@ -267,19 +267,6 @@ class AppRepository(private val context: Context, private val api: GitHubApi) {
             val idx = logs.indexOfFirst { it.id == logId }
             if (idx >= 0) {
                 logs[idx] = logs[idx].copy(runIds = runIds, tracking = runIds.isNotEmpty())
-                prefs[logsKey] = json.encodeToString(logs)
-            }
-        }
-    }
-
-    /** Mark a log as tracking right after dispatch, before GitHub has created the run.
-     *  The tracker Worker discovers the run itself on its first poll (~20s later). */
-    suspend fun markTracking(logId: String) {
-        context.dataStore.edit { prefs ->
-            val logs = readLogs(prefs).toMutableList()
-            val idx = logs.indexOfFirst { it.id == logId }
-            if (idx >= 0) {
-                logs[idx] = logs[idx].copy(tracking = true)
                 prefs[logsKey] = json.encodeToString(logs)
             }
         }
@@ -461,7 +448,6 @@ class AppRepository(private val context: Context, private val api: GitHubApi) {
         }
     }.getOrDefault(InitialPrefs())
 
-    /** All saved orders as a flow, so the UI renders the persisted order on the first frame. */
     /** Apply a saved id order to a list, keeping any new items at the end. */
     fun <T> applyOrder(list: List<T>, order: List<String>, idOf: (T) -> String): List<T> {
         if (order.isEmpty()) return list
@@ -622,6 +608,14 @@ class AppRepository(private val context: Context, private val api: GitHubApi) {
                 r.copy(managed = latestManaged[r.id]?.managed ?: r.managed)
             }
             prefs[snapshotKey] = json.encodeToString(latest.copy(repos = repos, workflows = merged, scannedAt = System.currentTimeMillis()))
+            // Same rule cleanup as scan(): a workflow missing from a successfully
+            // refreshed managed repo was really deleted. Drop rules left with no
+            // workflow so a stale alarm cannot keep firing 404s.
+            val survivingIds = merged.map { it.id }.toSet()
+            val keptRules = readRules(prefs).filter { rule ->
+                rule.resolvedWorkflowIds().any { survivingIds.contains(it) }
+            }
+            prefs[rulesKey] = json.encodeToString(keptRules)
         }
         return ApiResult.Success(failures)
     }

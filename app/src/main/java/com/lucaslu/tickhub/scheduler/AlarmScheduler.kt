@@ -22,12 +22,6 @@ class AlarmScheduler(private val context: Context) {
 
     private val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
 
-    fun schedule(rule: Rule) {
-        if (rule.status != RuleStatus.ENABLED) return
-        val triggerAt = rule.nextFireAt ?: return
-        scheduleAt(rule.id, rule.workflowName, triggerAt, triggerAt, false)
-    }
-
     /** Schedule with distinct wake time (drifted) and logical slot time (base).
      *  Logs/dedup always key on [plannedAt]; only the alarm fires at [triggerAt]. */
     fun scheduleWithSlot(rule: Rule, triggerAt: Long, plannedAt: Long) {

@@ -30,7 +30,6 @@ import kotlin.coroutines.resume
 class DispatchEngine(private val context: Context) {
 
     companion object {
-        const val MAX_RETRIES = DispatchPolicy.MAX_RETRIES
         const val RETRY_DELAY_MS = DispatchPolicy.RETRY_DELAY_MS
     }
 

@@ -72,7 +72,10 @@ class RepoViewModel(app: Application) : AndroidViewModel(app) {
         val token = c.tokenStore.getToken() ?: return
         c.setRefreshing(true)
         viewModelScope.launch {
+            val before = c.repository.getRulesOnce().map { it.id }.toSet()
             val result = c.repository.refreshManaged(token)
+            val after = c.repository.getRulesOnce().map { it.id }.toSet()
+            (before - after).forEach { c.alarmScheduler.cancel(it) }
             if (result is ApiResult.Success) {
                 c.updateRepo { it.copy(error = null, message = null, messageKey = null, messageArgs = emptyList()) }
             }

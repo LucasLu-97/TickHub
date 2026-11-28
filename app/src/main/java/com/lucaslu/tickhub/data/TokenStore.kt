@@ -33,11 +33,6 @@ class TokenStore(context: Context) {
         }
     }
 
-    fun clear() {
-        sharedPrefs?.edit()?.remove(KEY_TOKEN)?.apply()
-        transientToken = null
-    }
-
     /** Synchronous clear — guarantees the token is gone before logout returns. */
     fun clearSync() {
         sharedPrefs?.edit()?.remove(KEY_TOKEN)?.commit()
