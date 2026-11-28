@@ -24,7 +24,12 @@ data class WorkflowItem(
     val name: String,
     val path: String,
     val state: String = "active",
-    val selected: Boolean = false
+    val selected: Boolean = false,
+    // false when the last scan could NOT reach this repo's workflow list
+    // (network/401/5xx) — keep the item so its rules/alarms stay valid until a
+    // successful scan confirms whether it was really removed. Default true keeps
+    // old saved data compatible.
+    val remoteVisible: Boolean = true
 )
 
 @Serializable

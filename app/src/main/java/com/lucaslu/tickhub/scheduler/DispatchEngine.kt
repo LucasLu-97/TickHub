@@ -271,6 +271,11 @@ class DispatchEngine(private val context: Context) {
             errorArgs = if (allSuccess) emptyList() else listOf(failedWfIds.joinToString(), lastError.orEmpty()),
             isMakeup = isMakeup,
             isManual = !advance,
+            // On a partial-failure retry only the FAILED subset was re-dispatched.
+            // Restrict tracking to that subset: otherwise RunTracker waits for the
+            // already-successful workflows too, whose original runs fall outside
+            // the 2-minute discovery window -> 5h poll + false "unconfirmed" notice.
+            trackWorkflowIds = if (isRetry) workflowIds else emptyList(),
             durationMs = System.currentTimeMillis() - (repository.runningStartOnce(rule.id) ?: System.currentTimeMillis())
         )
 

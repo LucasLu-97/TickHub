@@ -63,6 +63,9 @@ class RepoViewModel(app: Application) : AndroidViewModel(app) {
         c.setRefreshing(true)
         viewModelScope.launch {
             val result = c.repository.refreshManaged(token)
+            if (result is ApiResult.Success) {
+                c.updateRepo { it.copy(error = null, message = null, messageKey = null, messageArgs = emptyList()) }
+            }
             if (result is ApiResult.Error) {
                 if (result.isUnauthorized) {
                     c.tokenStore.clearSync()
@@ -155,6 +158,13 @@ class RepoViewModel(app: Application) : AndroidViewModel(app) {
                     RunTrackerWorker.enqueue(getApplication(), logId, AppGraph.MANUAL_RULE_ID)
                 }
                 is ApiResult.Error -> {
+                    if (result.isUnauthorized) {
+                        // Keep the UI in sync like every other 401 path (scan,
+                        // refresh, scheduler) — otherwise it still says "logged in"
+                        // with a dead token until the next scan/refresh.
+                        c.tokenStore.clearSync()
+                        c.setLogin(com.lucaslu.tickhub.ui.LoginUiState())
+                    }
                     AppLogger.e("Manual", "trigger FAILED wf=$workflowName: ${result.message}")
                     // User-visible feedback + persisted failure record (was silent).
                     c.repository.addLog(

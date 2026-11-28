@@ -76,6 +76,22 @@ object RuleEngine {
             .minOrNull()
     }
 
+    /**
+     * Validate an ONCE rule's date + time slots at save time. The date must not
+     * be in the past, and when it is TODAY at least one slot must still be in
+     * the future — otherwise computeOnce() returns null and the rule would sit
+     * ENABLED forever with no alarm and no "next fire" (a silent zombie).
+     */
+    fun onceDateValid(onceDate: String?, slots: List<String>, now: LocalDateTime): Boolean {
+        val date = parseDate(onceDate ?: return false) ?: return false
+        val today = now.toLocalDate()
+        if (date.isBefore(today)) return false
+        if (date.isAfter(today)) return true
+        // Today: at least one configured slot must be strictly after now.
+        return slots.mapNotNull { parseTime(it) }
+            .any { LocalDateTime.of(date, it).isAfter(now) }
+    }
+
     fun parseTime(value: String): LocalTime? = try {
         if (value.isBlank()) null else LocalTime.parse(value)
     } catch (e: Exception) { null }

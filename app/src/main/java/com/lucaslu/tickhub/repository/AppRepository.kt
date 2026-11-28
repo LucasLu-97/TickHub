@@ -504,6 +504,14 @@ class AppRepository(private val context: Context, private val api: GitHubApi) {
         }
     }
 
+    /** Seed a placeholder display name only when none exists — never overwrite
+     *  a real name with the placeholder when /user transiently fails at login. */
+    suspend fun saveUserIfMissing(login: String) {
+        context.dataStore.edit { p ->
+            if (p[tokenUserKey].isNullOrBlank()) p[tokenUserKey] = login
+        }
+    }
+
     val avatarUrl: Flow<String?> = context.dataStore.data.map { it[avatarKey] }
 
     suspend fun clearUser() {
@@ -638,16 +646,30 @@ class AppRepository(private val context: Context, private val api: GitHubApi) {
 
                     when (val wfResult = api.listWorkflows(token, repo.owner, repo.name)) {
                         is ApiResult.Success -> {
+                            // Success: this repo's workflow list is authoritative.
+                            // Anything absent here was really removed upstream.
                             wfResult.data.forEach { wf ->
                                 mergedWorkflows.add(
                                     wf.copy(
                                         repoId = repo.id,
-                                        selected = prevWfState[wf.id]?.selected ?: false
+                                        selected = prevWfState[wf.id]?.selected ?: false,
+                                        remoteVisible = true
                                     )
                                 )
                             }
                         }
-                        is ApiResult.Error -> failures++
+                        is ApiResult.Error -> {
+                            // Failure is NOT proof of deletion — the repo still
+                            // exists (it came from the successful repo list), we
+                            // just could not read its workflows. Keep the previous
+                            // items so rules/alarms stay valid; flag them so a
+                            // later successful scan can decide. Without this, a
+                            // transient network error orphans every rule on the repo.
+                            failures++
+                            previous.workflows.filter { it.repoId == repo.id }.forEach { old ->
+                                mergedWorkflows.add(old.copy(remoteVisible = false))
+                            }
+                        }
                     }
                 }
 

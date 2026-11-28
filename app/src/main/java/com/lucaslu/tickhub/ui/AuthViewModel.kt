@@ -81,7 +81,11 @@ class AuthViewModel(app: Application) : AndroidViewModel(app) {
                                     c.repository.saveUser(name, userResult.data.avatarUrl)
                                 }
                             } else {
-                                com.lucaslu.tickhub.util.L10n.tNow("GitHub 用户")
+                                val placeholder = com.lucaslu.tickhub.util.L10n.tNow("GitHub 用户")
+                                // Seed a display name only if none was ever stored;
+                                // never overwrite a real name with the placeholder.
+                                c.repository.saveUserIfMissing(placeholder)
+                                placeholder
                             }
                             AppLogger.i("Auth", "LOGIN OK user=$loginName persisted=$persisted")
                             // If Keystore is unavailable the token is process-only —

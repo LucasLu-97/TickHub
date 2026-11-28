@@ -176,4 +176,23 @@ class RuleEngineTest {
         val from = LocalDateTime.of(2026, 11, 24, 8, 0)
         assertNull(RuleEngine.computeNextFire(r, from))
     }
+
+    @Test
+    fun `once date validation rejects today with all slots elapsed`() {
+        val now = java.time.LocalDateTime.of(2026, 11, 28, 15, 30)
+        val today = "2026-11-28"
+        // Future date is always valid.
+        assertTrue(RuleEngine.onceDateValid("2026-11-29", listOf("08:00"), now))
+        // Past date is invalid.
+        assertFalse(RuleEngine.onceDateValid("2026-11-27", listOf("08:00"), now))
+        // Today with the only slot elapsed -> invalid (would be a zombie rule).
+        assertFalse(RuleEngine.onceDateValid(today, listOf("08:00"), now))
+        // Today with a later slot -> valid.
+        assertTrue(RuleEngine.onceDateValid(today, listOf("18:00"), now))
+        // Today with multiple slots, at least one future -> valid.
+        assertTrue(RuleEngine.onceDateValid(today, listOf("08:00", "20:00"), now))
+        // Blank / unparseable -> invalid.
+        assertFalse(RuleEngine.onceDateValid(null, listOf("08:00"), now))
+        assertFalse(RuleEngine.onceDateValid("bad", listOf("08:00"), now))
+    }
 }

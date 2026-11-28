@@ -204,6 +204,7 @@ object L10n {
         "TickHub · 登录已失效" to "TickHub · Sign-in expired",
         "请重新登录以恢复定时触发" to "Please sign in again to restore scheduling",
         "一次性规则的日期不能早于今天" to "One-time date cannot be in the past",
+        "一次性规则的日期或时间已过，请选择未来的时间" to "One-time date/time has passed; choose a future time",
         "、" to ", ",
         "中国法定节假日" to "China holidays",
         "仅中国用户需要：开启后拉取节假日数据，支持「法定工作日/节假日」周期。非中国地区不支持此周期。" to "For China only: downloads holiday data to enable workday/holiday schedules. Not supported in other regions.",
