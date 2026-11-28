@@ -157,6 +157,9 @@ class RepoViewModel(app: Application) : AndroidViewModel(app) {
             when (val result = c.api.dispatchWorkflow(token, parts[0], parts[1], workflowId, ref)) {
                 is ApiResult.Success -> {
                     AppLogger.i("Manual", "trigger OK wf=$workflowName repo=$repoFullName")
+                    // Honour the same power switch as rule triggers: turning off
+                    // "result notification" also skips the ~5h tracking chain.
+                    val track = c.repository.isRunTrackingEnabledOnce()
                     val logId = java.util.UUID.randomUUID().toString()
                     val now = System.currentTimeMillis()
                     c.repository.addLog(
@@ -170,13 +173,15 @@ class RepoViewModel(app: Application) : AndroidViewModel(app) {
                             firedAt = now,
                             status = TriggerStatus.SUCCESS,
                             httpCode = result.data,
-                            tracking = true,
+                            tracking = track,
                             trackWorkflowIds = listOf(workflowId)
                         )
                     )
-                    // Same real-duration tracking as rule triggers, so the history
-                    // card shows a live-growing timer until the run completes.
-                    RunTrackerWorker.enqueue(getApplication(), logId, AppGraph.MANUAL_RULE_ID)
+                    if (track) {
+                        // Same real-duration tracking as rule triggers, so the
+                        // history card shows a live timer until the run completes.
+                        RunTrackerWorker.enqueue(getApplication(), logId, AppGraph.MANUAL_RULE_ID)
+                    }
                 }
                 is ApiResult.Error -> {
                     if (result.isUnauthorized) {

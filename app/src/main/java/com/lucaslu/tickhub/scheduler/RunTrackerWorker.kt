@@ -159,22 +159,26 @@ class RunTrackerWorker(appContext: Context, params: WorkerParameters) : Coroutin
     private suspend fun continueOrGiveUp(
         logId: String, ruleId: String, poll: Int, repo: AppRepository, log: TriggerLog?
     ): Result {
-        if (poll < MAX_POLLS) {
-            reenqueue(logId, ruleId, poll + 1)
+        val trackingEnabled = repo.isRunTrackingEnabledOnce()
+        // User turned the switch off mid-flight: stop the whole polling chain
+        // immediately instead of leaking wake-ups for up to ~5 hours.
+        if (!trackingEnabled || poll >= MAX_POLLS) {
+            val elapsed = (System.currentTimeMillis() - (log?.firedAt ?: System.currentTimeMillis())).coerceAtLeast(0L)
+            repo.finalizeUnconfirmed(logId, elapsed)
+            if (trackingEnabled && poll >= MAX_POLLS) {
+                // Only nag when it genuinely timed out — not when the user
+                // deliberately disabled tracking.
+                NotificationHelper.notifyResult(
+                    applicationContext,
+                    logId.hashCode(),
+                    com.lucaslu.tickhub.util.L10n.tNow("TickHub · 执行结果未确认"),
+                    com.lucaslu.tickhub.util.L10n.tNow("无法从 GitHub 获取执行结果，请到仓库页查看"),
+                    false
+                )
+            }
             return Result.success()
         }
-        // Safety net (~5h): keep elapsed time, mark as unconfirmed (not failed).
-        val elapsed = (System.currentTimeMillis() - (log?.firedAt ?: System.currentTimeMillis())).coerceAtLeast(0L)
-        repo.finalizeUnconfirmed(logId, elapsed)
-        if (repo.isRunTrackingEnabledOnce()) {
-            NotificationHelper.notifyResult(
-                applicationContext,
-                logId.hashCode(),
-                com.lucaslu.tickhub.util.L10n.tNow("TickHub · 执行结果未确认"),
-                com.lucaslu.tickhub.util.L10n.tNow("无法从 GitHub 获取执行结果，请到仓库页查看"),
-                false
-            )
-        }
+        reenqueue(logId, ruleId, poll + 1)
         return Result.success()
     }
 
