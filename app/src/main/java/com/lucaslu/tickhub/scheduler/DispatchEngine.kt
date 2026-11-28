@@ -114,7 +114,9 @@ class DispatchEngine(private val context: Context) {
             val base = next?.let { RuleEngine.toEpochMillis(it) }
             repository.updateRuleFields(rule.id) { cur ->
                 cur.copy(
-                    nextFireAt = base, effectiveFireAt = effective, status = RuleStatus.ENABLED,
+                    // Preserve the LATEST status: a concurrent disable must not be
+                    // resurrected by this recompute.
+                    nextFireAt = base, effectiveFireAt = effective, status = cur.status,
                     // Clear stale retry state from the old slot — recomputing from
                     // `now` supersedes it; keeping it would leave dirty fields and
                     // could mislead a later sync into re-arming an obsolete retry.
