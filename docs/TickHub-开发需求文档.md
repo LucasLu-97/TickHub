@@ -1380,4 +1380,18 @@ CI 全绿，**45 个 JVM 单测**，二次审视复核关键修复通过。按�
 **状态**：tag v2.3.2 @8dd928ef，APK 2.12MB，CI 全绿 48 单测，已 adb 覆盖装到 com.lucas.tickhub。
 
 ---
+## 47. 收官审视 + P0 修复 + v2.4.0 最终版（2026-11-28）
+
+用户要求最后再审视一遍，若真没问题就算完成。三路独立审视（架构代码质量/核心调度/节假日新机制）+ 修复后针对性复核。
+
+**抓到并修复 P0（真 bug）**：去掉内置2026数据后，全新用户无数据走 probe，probe 时间被当真实 nextFireAt 注册闹钟，30 天后 execute() 只检查 ENABLED 无二次校验→在普通工作日真实 dispatch，每 30 天误签一次——直接违背"无数据不瞎签"核心诉求。
+修法：①`AppRepository.isHolidaySlotValid(rule, atEpoch)` 加载当天日历校验（数据空或日期不匹配→false），抽纯函数 `RuleEngine.holidaySlotValid` + 单测；②`DispatchEngine.execute()` 在 dispatch 前对自动触发加校验，无效则 SKIP + computeNextFire 重算 + 重挂闹钟（不写日志不 dispatch），手动触发豁免；③数据到位后自愈（refresh 清 cache，probe 触发时校验通过/重算）。
+
+**其他修复**：Jan fallback 加 one-shot 标记（holidayJanFallbackYear），1 月只试一次不再每天启动重复拉取；清理 3 处过时注释（bundled 2026 已删）。复核确认 P0 真解决、手动豁免合理、单规则单闹钟不重复、日历缓存自愈。
+
+**收官审视结论**：架构/线程安全/内存性能全通过；v2.2.0 13项 + v2.2.6 P1P2 + v2.3.x 修复逐项完好；换包名 6 维度零遗漏；49 单测 CI 全绿。仅余已知取舍（时区竞态/手动残留retry/120s检查/构造期阻塞/probe机制）与少量 P3 整洁项。
+
+**状态**：tag v2.4.0 @ae673160，APK 2.12MB，CI 全绿 49 单测，已 adb 覆盖装到 com.lucas.tickhub（用户手机 v2.3.2→v2.4.0）。用户定性：终于完成。
+
+---
 > 文档结束。任何与实现不一致之处，以「实际代码 + 本文档更新」为准；请接手人持续维护本文档。
