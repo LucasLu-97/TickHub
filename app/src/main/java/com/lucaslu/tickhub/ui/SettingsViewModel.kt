@@ -21,6 +21,7 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
     val runTrackingFlow: StateFlow<Boolean> get() = c.runTrackingFlow
     val hapticsFlow: StateFlow<Boolean> get() = c.hapticsFlow
     val holidayEnabledFlow: StateFlow<Boolean> get() = c.holidayEnabledFlow
+    val debugLogFlow: StateFlow<Boolean> get() = c.debugLogFlow
     // SettingsScreen also shows theme switch and logout (shared state via container).
     val themeMode: StateFlow<Int> get() = c.themeMode
 
@@ -34,6 +35,10 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setRunTrackingEnabled(enabled: Boolean) {
         viewModelScope.launch { c.repository.setRunTrackingEnabled(enabled) }
+    }
+
+    fun setDebugLogEnabled(enabled: Boolean) {
+        viewModelScope.launch { c.repository.setDebugLogEnabled(enabled) }
     }
 
     fun setHapticsEnabled(enabled: Boolean) {
@@ -92,7 +97,9 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
             // P1: data just arrived — recompute holiday rules still parked on a
             // 30-day probe slot, otherwise the next real holiday is silently
             // skipped for up to 30 days even though the user saw "updated".
-            if (result.ok && result.years.contains(java.time.LocalDate.now().year)) {
+            // Any year arriving (current OR next) is useful: near year-end the
+            // current year is bundled/cached and only next year is newly fetched.
+            if (result.years.isNotEmpty()) {
                 resyncHolidayRulesInternal()
             }
             // Always notify on a manual toggle so the user gets a definite answer:
@@ -100,11 +107,7 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
             // force=true always hits the network, so "already current" (outcome 1)
             // cannot happen here: either we fetched the current year (0) or the
             // request failed (2).
-            val outcome = when {
-                result.years.contains(java.time.LocalDate.now().year) -> 0
-                !result.ok -> 2
-                else -> 2 // forced update ran but nothing came back — report failure
-            }
+            val outcome = if (result.years.isNotEmpty()) 0 else 2
             com.lucaslu.tickhub.util.NotificationHelper.notifyHolidayRefresh(getApplication(), outcome, manual = true, years = result.years)
         }
     }

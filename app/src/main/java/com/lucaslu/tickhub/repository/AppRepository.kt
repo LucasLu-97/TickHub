@@ -33,7 +33,8 @@ data class InitialPrefs(
     val runTracking: Boolean = true,
     val haptics: Boolean = true,
     val holiday: Boolean = false,
-    val themeMode: Int = 2
+    val themeMode: Int = 2,
+    val debugLog: Boolean = false
 )
 
 /**
@@ -55,6 +56,7 @@ class AppRepository(private val context: Context, private val api: GitHubApi) {
     private val runTrackingKey = androidx.datastore.preferences.core.booleanPreferencesKey("run_tracking_enabled")
     private val hapticsKey = androidx.datastore.preferences.core.booleanPreferencesKey("haptics_enabled")
     private val themeModeKey = androidx.datastore.preferences.core.intPreferencesKey("theme_mode")
+    private val debugLogKey = androidx.datastore.preferences.core.booleanPreferencesKey("debug_log_enabled")
 
     val snapshot: Flow<ScanSnapshot> = context.dataStore.data.map { prefs ->
         val raw = prefs[snapshotKey]
@@ -369,6 +371,12 @@ class AppRepository(private val context: Context, private val api: GitHubApi) {
     }
 
     suspend fun isRunTrackingEnabledOnce(): Boolean = context.dataStore.data.first()[runTrackingKey] ?: true
+    /** Debug log opt-in — off by default to avoid routine disk IO. */
+    val debugLogEnabled: Flow<Boolean> = context.dataStore.data.map { it[debugLogKey] ?: false }
+    suspend fun setDebugLogEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[debugLogKey] = enabled }
+    }
+
 
     val hapticsEnabled: Flow<Boolean> = context.dataStore.data.map { it[hapticsKey] ?: true }
 
@@ -438,7 +446,8 @@ class AppRepository(private val context: Context, private val api: GitHubApi) {
                 runTracking = p[runTrackingKey] ?: true,
                 haptics = p[hapticsKey] ?: true,
                 holiday = p[holidayEnabledKey] ?: false,
-                themeMode = p[themeModeKey] ?: 2
+                themeMode = p[themeModeKey] ?: 2,
+                debugLog = p[debugLogKey] ?: false
             )
         }
     }.getOrDefault(InitialPrefs())
@@ -494,13 +503,6 @@ class AppRepository(private val context: Context, private val api: GitHubApi) {
     }
 
     val avatarUrl: Flow<String?> = context.dataStore.data.map { it[avatarKey] }
-
-    suspend fun clearUser() {
-        context.dataStore.edit { p ->
-            p.remove(tokenUserKey)
-            p.remove(avatarKey)
-        }
-    }
 
     /** Remove every account-scoped datum on logout. Preferences (network wait,
      *  show-execution, haptics, run tracking, language, holidays) are kept. */

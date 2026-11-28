@@ -57,6 +57,7 @@ class AppGraph private constructor(val app: Application) {
     val runTrackingFlow: StateFlow<Boolean> get() = settings.runTracking
     val hapticsFlow: StateFlow<Boolean> get() = settings.hapticsEnabled
     val holidayEnabledFlow: StateFlow<Boolean> get() = settings.holidayEnabled
+    val debugLogFlow: StateFlow<Boolean> get() = settings.debugLogEnabled
 
     fun cycleTheme() = settings.cycleTheme()
     fun saveOrder(kind: String, ids: List<String>) = settings.saveOrder(kind, ids)

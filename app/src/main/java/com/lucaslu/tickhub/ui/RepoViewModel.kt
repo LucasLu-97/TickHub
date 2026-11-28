@@ -51,16 +51,24 @@ class RepoViewModel(app: Application) : AndroidViewModel(app) {
                     }
                 }
                 is ApiResult.Success -> {
-                    val base = if (result.data == 0) RepoUiState(messageKey = "扫描完成")
-                    else RepoUiState(
-                        messageKey = "扫描完成，{0} 个仓库的工作流读取失败",
-                        messageArgs = listOf("${result.data}")
-                    )
-                    // Surface rule cleanup in the same message (don't overwrite it later).
-                    c.setRepo(if (removed.isEmpty()) base else base.copy(
-                        messageKey = "扫描完成，已删除 {0} 条关联规则",
-                        messageArgs = listOf("${removed.size}")
-                    ))
+                    // Combine both facts in one message — don't let rule cleanup
+                    // hide "N repos failed to read" (or vice versa).
+                    val state = when {
+                        result.data > 0 && removed.isNotEmpty() -> RepoUiState(
+                            messageKey = "扫描完成，删除 {0} 条关联规则，{1} 个仓库读取失败",
+                            messageArgs = listOf("${removed.size}", "${result.data}")
+                        )
+                        result.data > 0 -> RepoUiState(
+                            messageKey = "扫描完成，{0} 个仓库的工作流读取失败",
+                            messageArgs = listOf("${result.data}")
+                        )
+                        removed.isNotEmpty() -> RepoUiState(
+                            messageKey = "扫描完成，已删除 {0} 条关联规则",
+                            messageArgs = listOf("${removed.size}")
+                        )
+                        else -> RepoUiState(messageKey = "扫描完成")
+                    }
+                    c.setRepo(state)
                 }
             }
         }

@@ -16,7 +16,7 @@ import kotlinx.coroutines.launch
  * Replaces AppContainer's runBlocking cold-start read + four hand-written
  * mirror collectors (memory StateFlow + DataStore dual-write drift). Each
  * StateFlow is now derived directly from its repository Flow via stateIn —
- * no manual mirror, no constructor blocking, one write path.
+ * no manual mirrors, one constructor pre-read, one write path.
  */
 class SettingsState(
     private val repository: AppRepository
@@ -55,6 +55,13 @@ class SettingsState(
     val holidayEnabled: StateFlow<Boolean> = repository.holidayEnabled.stateIn(
         scope, SharingStarted.Eagerly, initialValue = initial.holiday
     )
+    val debugLogEnabled: StateFlow<Boolean> = repository.debugLogEnabled.stateIn(
+        scope, SharingStarted.Eagerly, initialValue = initial.debugLog
+    ).also { flow ->
+        // Keep the logger flag in sync for non-Compose/background code.
+        com.lucaslu.tickhub.util.AppLogger.setEnabled(initial.debugLog)
+        scope.launch { flow.collect { com.lucaslu.tickhub.util.AppLogger.setEnabled(it) } }
+    }
 
     /** Cycle 0=light, 1=dark, 2=system. Atomic in DataStore; stateIn mirrors back. */
     fun cycleTheme() {

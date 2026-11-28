@@ -78,7 +78,7 @@ private fun TickHubApp() {
     }
 
     TickHubTheme(darkTheme = darkTheme) {
-        // Process-scoped (NOT rememberSaveable): saved state survives process
+        // Composition-scoped (NOT rememberSaveable): saved state survives process
         // death, which would skip catch-up / alarm re-registration after the OS
         // kills us. Re-running on config change is idempotent and cheap.
         val startupDone = remember { mutableStateOf(false) }

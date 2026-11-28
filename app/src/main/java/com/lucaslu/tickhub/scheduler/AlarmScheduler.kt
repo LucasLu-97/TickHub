@@ -22,6 +22,10 @@ class AlarmScheduler(private val context: Context) {
 
     private val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
 
+    // The heads-up is genuinely one-time per process: every onAppReady re-arms
+    // all alarms, so without this the same notification is rebuilt each resume.
+    @Volatile private var exactAlarmNotified = false
+
     /** Schedule with distinct wake time (drifted) and logical slot time (base).
      *  Logs/dedup always key on [plannedAt]; only the alarm fires at [triggerAt]. */
     fun scheduleWithSlot(rule: Rule, triggerAt: Long, plannedAt: Long) {
@@ -52,7 +56,8 @@ class AlarmScheduler(private val context: Context) {
         }
         val mode = result.getOrDefault("failed")
         AppLogger.i("Alarm", "schedule rule=${ruleId.take(8)} wf=$workflowName at=$timeStr mode=$mode canExact=$canExact")
-        if (mode == "inexact" && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        if (mode == "inexact" && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !exactAlarmNotified) {
+            exactAlarmNotified = true
             // One-time heads-up: exact alarms are off; triggers may be delayed.
             com.lucaslu.tickhub.util.NotificationHelper.notifyExactAlarmNeeded(context)
         }

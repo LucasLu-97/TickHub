@@ -56,7 +56,7 @@ object HolidayCalendar {
     }
 
     /** Result of a holiday-data refresh, surfaced to the user via notification. */
-    data class RefreshResult(val ok: Boolean, val years: List<Int>, val changed: Boolean)
+    data class RefreshResult(val ok: Boolean, val years: List<Int>)
 
     /**
      * Fetch current + next year holiday data. Next-year notices are usually
@@ -114,7 +114,7 @@ object HolidayCalendar {
         // until mid-December — that alone is not a failure worth notifying).
         val haveCurrent = successYears.contains(nowYear) ||
             all.any { it.year == nowYear && it.days.isNotEmpty() }
-        return RefreshResult(ok = haveCurrent, years = successYears.distinct(), changed = changed)
+        return RefreshResult(ok = haveCurrent, years = successYears.distinct())
     }
 
     /** Is this date a statutory working day (includes makeup work weekends)? */

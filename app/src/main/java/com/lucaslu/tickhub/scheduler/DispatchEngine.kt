@@ -258,7 +258,10 @@ class DispatchEngine(
             if (isMakeup) TriggerStatus.MAKEUP else TriggerStatus.SUCCESS
         } else TriggerStatus.FAILED
 
-        val startTracking = allSuccess && parts.size == 2
+        // The "execution result notification" switch also gates tracking itself:
+        // turning it off avoids the whole ~5h polling chain and its DataStore
+        // writes — a real power saving, not just silence.
+        val startTracking = allSuccess && parts.size == 2 && repository.isRunTrackingEnabledOnce()
         val logId = java.util.UUID.randomUUID().toString()
         val log = com.lucaslu.tickhub.data.TriggerLog(
             id = logId,

@@ -46,6 +46,7 @@ fun SettingsScreen(vm: SettingsViewModel, onOpenLogs: (() -> Unit)? = null) {
     val showExec by vm.showExecutionStatusFlow.collectAsState()
     val runTrack by vm.runTrackingFlow.collectAsState()
     val haptics by vm.hapticsFlow.collectAsState()
+    val debugLog by vm.debugLogFlow.collectAsState()
     val pm = context.getSystemService(PowerManager::class.java)
     val batteryOptimized = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
         pm?.isIgnoringBatteryOptimizations(context.packageName) != true
@@ -159,6 +160,19 @@ fun SettingsScreen(vm: SettingsViewModel, onOpenLogs: (() -> Unit)? = null) {
                             Text(t("开关、滑动、拨轮、页面切换的短震动反馈"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         MiuixSwitch(checked = haptics, onCheckedChange = { vm.setHapticsEnabled(it) }, description = t("触感反馈"))
+                    }
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+
+            Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(t("调试日志"), style = MaterialTheme.typography.titleMedium)
+                            Text(t("默认关闭以省电；排障时开启，可在日志页导出"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        MiuixSwitch(checked = debugLog, onCheckedChange = { vm.setDebugLogEnabled(it) }, description = t("调试日志"))
                     }
                 }
             }

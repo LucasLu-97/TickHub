@@ -20,6 +20,11 @@ object AppLogger {
     private var logFile: File? = null
     private val fmt = SimpleDateFormat("MM-dd HH:mm:ss.SSS", Locale.getDefault())
     private val lock = Any()
+    // Opt-in: default off. When off, nothing is written to disk (errors still
+    // go to logcat). Users enable it in Settings only when troubleshooting.
+    @Volatile var enabled: Boolean = false
+    fun setEnabled(value: Boolean) { enabled = value }
+
     private var writesSinceTrim = 0
     private const val TRIM_EVERY = 50 // readLines() rewrites the whole file — don't do it per line
 
@@ -38,15 +43,19 @@ object AppLogger {
     }
 
     private fun write(level: String, tag: String, message: String) {
-        // SimpleDateFormat is NOT thread-safe — format inside the lock.
+        // Opt-in: when off, no date formatting, no logcat, no disk IO.
+        // Errors always reach logcat so a crash is never completely silent.
+        val on = enabled
+        if (!on && level != "E") return
         synchronized(lock) {
-        val line = "${fmt.format(Date())} $level/$tag: $message"
-        when (level) {
-            "D" -> Log.d(TAG, line)
-            "I" -> Log.i(TAG, line)
-            "W" -> Log.w(TAG, line)
-            "E" -> Log.e(TAG, line)
-        }
+            val line = "${fmt.format(Date())} $level/$tag: $message"
+            when (level) {
+                "D" -> Log.d(TAG, line)
+                "I" -> Log.i(TAG, line)
+                "W" -> Log.w(TAG, line)
+                "E" -> Log.e(TAG, line)
+            }
+            if (!on) return // error logged to logcat only, not to disk
             val file = logFile ?: return
             try {
                 if (!file.exists()) file.createNewFile()
