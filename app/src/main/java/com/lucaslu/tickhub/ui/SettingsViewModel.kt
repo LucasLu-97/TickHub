@@ -66,6 +66,13 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
         if (holidayRules.isEmpty()) return
         AppLogger.i("Holiday", "resync ${holidayRules.size} holiday rule(s) after data refresh")
         for (rule in holidayRules) {
+            // Don't clobber an in-flight retry alarm: that PendingIntent is keyed
+            // by ruleId and scheduleWithSlot here would overwrite its retry
+            // semantics. The next normal trigger will recompute this rule anyway.
+            if (rule.retryAt != null && rule.retryAt!! > System.currentTimeMillis()) {
+                AppLogger.i("Holiday", "skip resync for ${rule.id.take(8)}: retry pending")
+                continue
+            }
             val (next, effective) = c.repository.computeNextFire(rule, now)
             if (next == null || effective == null) {
                 c.alarmScheduler.cancel(rule.id)
