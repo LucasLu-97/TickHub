@@ -1448,4 +1448,18 @@ CI 全绿，**45 个 JVM 单测**，二次审视复核关键修复通过。按�
 **状态**：修复在 main，未打tag未发版，用户手机仍 v2.5.0。
 
 ---
+## 51. 三维度终审 + 三项修复（2026-11-28，未发版）
+
+用户要求修：确认删除工作流清规则、删 remoteVisible 死字段、多工作流通知文案；并做三维度审视（低功耗/逻辑/干净分层）。
+
+**三项修复**：①scan 成功分支 keptRules 清掉仅依赖已确认删除工作流的规则，RepoViewModel scanRepos 对比前后规则ID取消闹钟+提示；②删 remoteVisible 字段（无消费者、旧JSON由ignoreUnknownKeys兼容）；③多工作流通知"{0} 等 {1} 个工作流"+L10n。
+
+**三维度审视结论**：
+- 低功耗低占用【达成】：闹钟/Worker/轮询/广播全部有界去重退避、无前台服务、唤醒锁finally先释放；轻微项=Release仍无条件写调试日志（量级小）。
+- 逻辑合理【已达】：审出的"下拉刷新不清理失效规则"缺口已修（refreshManaged 加 keptRules + VM取消闹钟）；其余日常链路自洽。
+- 干净分层【部分】：纯逻辑下沉（RuleEngine/TransitionApplier/DispatchPolicy无Android依赖，51单测覆盖）与UI拆分是亮点；但存在反向依赖（scheduler→di/ui）、data层越层做网络（HolidayCalendar）、网络层用UI化L10n、后台入口手工new依赖——均为架构层面重构，风险高，未擅自改，列为backlog。已清4处死代码（TokenStore.clear/AlarmScheduler.schedule/markTracking/别名+孤儿KDoc）。
+
+**审视确认**：三项修复无新P0/P1/P2；分页硬上限(2000仓库)、scan失败数文案被覆盖等P3记录backlog。CI全绿51单测。未发版，用户手机仍v2.5.0。
+
+---
 > 文档结束。任何与实现不一致之处，以「实际代码 + 本文档更新」为准；请接手人持续维护本文档。
