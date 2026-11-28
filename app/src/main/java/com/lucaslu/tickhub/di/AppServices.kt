@@ -18,12 +18,27 @@ import com.lucaslu.tickhub.scheduler.DispatchEngine
  */
 object AppServices {
     class Container(val app: Application) {
+        // Auth-expired listener registered by the UI composition root. Kept as a
+        // plain callback so the scheduler layer never depends on di/ui classes.
+        // Volatile: registered on Main, invoked from background dispatch threads.
+        @Volatile
+        var authExpiredListener: () -> Unit = {}
+
         val api = GitHubApi()
         val tokenStore = TokenStore(app)
         val repository = AppRepository(app, api)
         val alarmScheduler = AlarmScheduler(app)
-        // No UI callback: background dispatch has no UI state to update.
-        val dispatchEngine = DispatchEngine(app)
+        // Single engine for both UI and background, built from the shared
+        // dependencies above (no hand-built duplicates inside the engine).
+        // 401 invokes the registered listener — no-op until the UI registers one.
+        val dispatchEngine = DispatchEngine(
+            app,
+            onAuthExpired = { authExpiredListener() },
+            api = api,
+            tokenStore = tokenStore,
+            repository = repository,
+            alarmScheduler = alarmScheduler
+        )
     }
 
     @Volatile

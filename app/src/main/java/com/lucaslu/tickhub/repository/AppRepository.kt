@@ -199,9 +199,6 @@ class AppRepository(private val context: Context, private val api: GitHubApi) {
         return result
     }
 
-    /** Legacy full-object update — prefer [updateRuleFields] to avoid stale writes. */
-    suspend fun updateRule(rule: Rule): Rule = updateRuleFields(rule.id) { rule } ?: rule
-
     /**
      * CRITICAL atomicity: write the outcome log and apply the rule transition in
      * ONE dataStore.edit. A process kill between the two can no longer leave a
@@ -351,7 +348,6 @@ class AppRepository(private val context: Context, private val api: GitHubApi) {
 
     /** Theme mode: 0=light, 1=dark, 2=system. Defaults to system (2). */
     val themeMode: Flow<Int> = context.dataStore.data.map { it[themeModeKey] ?: 2 }
-    suspend fun setThemeMode(mode: Int) { context.dataStore.edit { it[themeModeKey] = mode } }
 
     /** Atomic read-modify-write inside a single edit — rapid double-taps can't
      *  both read the same old value and collapse two cycles into one. */

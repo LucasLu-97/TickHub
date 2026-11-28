@@ -29,19 +29,19 @@ import kotlin.coroutines.resume
  */
 class DispatchEngine(
     private val context: Context,
-    /** Injected by the composition root to reflect a revoked token in UI state.
-     *  Background entry points (boot/worker) pass no-op — they have no UI. */
-    private val onAuthExpired: () -> Unit = {}
+    /** 401 callback registered by the composition root (no-op in isolation). */
+    private val onAuthExpired: () -> Unit = {},
+    /** Dependencies come from the composition root so UI and background share
+     *  the same instances. Defaults are kept for isolated/test construction. */
+    private val api: GitHubApi = GitHubApi(),
+    private val tokenStore: TokenStore = TokenStore(context),
+    private val repository: AppRepository = AppRepository(context, api),
+    private val alarmScheduler: AlarmScheduler = AlarmScheduler(context)
 ) {
 
     companion object {
         const val RETRY_DELAY_MS = DispatchPolicy.RETRY_DELAY_MS
     }
-
-    private val api = GitHubApi()
-    private val tokenStore = TokenStore(context)
-    private val repository = AppRepository(context, api)
-    private val alarmScheduler = AlarmScheduler(context)
 
     suspend fun markRunning(ruleId: String, startAt: Long) = repository.markRunning(ruleId, startAt)
     suspend fun markDone(ruleId: String) = repository.markDone(ruleId)

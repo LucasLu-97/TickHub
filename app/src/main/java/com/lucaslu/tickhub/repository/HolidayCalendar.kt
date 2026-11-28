@@ -4,11 +4,10 @@ import android.content.Context
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.lucaslu.tickhub.data.HolidayYearData
 import com.lucaslu.tickhub.network.ApiResult
 import com.lucaslu.tickhub.network.GitHubApi
 import kotlinx.coroutines.flow.first
-import kotlinx.serialization.Serializable
-import kotlinx.serialization.SerialName
 import kotlinx.serialization.json.Json
 import java.time.LocalDate
 
@@ -16,19 +15,6 @@ private val Context.holidayDataStore by preferencesDataStore(name = "tickhub_hol
 /** Persist all fetched years as one JSON array so current+next year can coexist. */
 private val KEY_HOLIDAY_DATA = stringPreferencesKey("holiday_data_json")
 private val KEY_HOLIDAY_FETCHED_FOR = stringPreferencesKey("holiday_fetched_years") // "2026,2027"
-
-@Serializable
-data class HolidayDay(
-    val name: String,
-    val date: String,
-    @SerialName("isOffDay") val isOffDay: Boolean
-)
-
-@Serializable
-data class HolidayYearData(
-    val year: Int,
-    val days: List<HolidayDay>
-)
 
 /**
  * Chinese statutory holiday calendar. Data source: NateScarlet/holiday-cn,

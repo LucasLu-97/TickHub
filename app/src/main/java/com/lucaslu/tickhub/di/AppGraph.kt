@@ -33,9 +33,10 @@ class AppGraph private constructor(val app: Application) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     private val authState = AuthState(tokenStore)
-    // Inject UI-state sync as a callback: DispatchEngine (scheduler layer) stays
-    // independent of di/ui. Background entry points use the no-op default.
-    val dispatchEngine = DispatchEngine(app, onAuthExpired = { authState.updateLogin { LoginUiState() } })
+    // Register UI-state sync on the shared engine: a 401 from ANY dispatch
+    // (UI or background Worker) reflects immediately, with no reverse dependency.
+    init { services.authExpiredListener = { authState.updateLogin { LoginUiState() } } }
+    val dispatchEngine get() = services.dispatchEngine
     private val settings = SettingsState(repository)
     private val useCases = AppUseCases(app, repository, tokenStore, alarmScheduler, scope, authState)
 

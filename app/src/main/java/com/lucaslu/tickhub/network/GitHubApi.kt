@@ -226,11 +226,11 @@ class GitHubApi {
     }
 
     /** Fetch a year's Chinese holiday data from holiday-cn (State Council notices). */
-    suspend fun fetchHolidayYear(year: Int): ApiResult<com.lucaslu.tickhub.repository.HolidayYearData> =
+    suspend fun fetchHolidayYear(year: Int): ApiResult<com.lucaslu.tickhub.data.HolidayYearData> =
         withContext(Dispatchers.IO) {
             val url = "https://raw.githubusercontent.com/NateScarlet/holiday-cn/master/$year.json"
             val req = Request.Builder().url(url).header("User-Agent", "TickHub-Android").build()
-            executeJson<com.lucaslu.tickhub.repository.HolidayYearData>(req)
+            executeJson<com.lucaslu.tickhub.data.HolidayYearData>(req)
         }
 
     // ---- Helpers ----
