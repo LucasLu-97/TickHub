@@ -58,21 +58,15 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
      */
     private suspend fun resyncHolidayRulesInternal() {
         val now = java.time.LocalDateTime.now()
+        val nowMillis = System.currentTimeMillis()
         val holidayRules = c.repository.getRulesOnce().filter {
-            it.status == RuleStatus.ENABLED &&
-                (it.type == com.lucaslu.tickhub.data.RuleType.LEGAL_HOLIDAY ||
-                 it.type == com.lucaslu.tickhub.data.RuleType.LEGAL_WORKDAY)
+            RuleEngine.shouldResyncHolidayRule(
+                it.type, it.status == RuleStatus.ENABLED, it.retryAt, nowMillis
+            )
         }
         if (holidayRules.isEmpty()) return
         AppLogger.i("Holiday", "resync ${holidayRules.size} holiday rule(s) after data refresh")
         for (rule in holidayRules) {
-            // Don't clobber an in-flight retry alarm: that PendingIntent is keyed
-            // by ruleId and scheduleWithSlot here would overwrite its retry
-            // semantics. The next normal trigger will recompute this rule anyway.
-            if (rule.retryAt != null && rule.retryAt!! > System.currentTimeMillis()) {
-                AppLogger.i("Holiday", "skip resync for ${rule.id.take(8)}: retry pending")
-                continue
-            }
             val (next, effective) = c.repository.computeNextFire(rule, now)
             if (next == null || effective == null) {
                 c.alarmScheduler.cancel(rule.id)
@@ -184,8 +178,12 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
         c.repository.setSavedTimezone(current)
 
         val now = LocalDateTime.now()
+        val nowMillis = System.currentTimeMillis()
         val enabled = c.repository.getRulesOnce().filter { it.status == RuleStatus.ENABLED }
         for (rule in enabled) {
+            // Same pending-retry guard as holiday resync: scheduleWithSlot here
+            // would overwrite an in-flight retry alarm (same PendingIntent key).
+            if (rule.retryAt != null && rule.retryAt!! > nowMillis) continue
             val (next, effective) = c.repository.computeNextFire(rule, now)
             if (next == null || effective == null) {
                 c.alarmScheduler.cancel(rule.id)

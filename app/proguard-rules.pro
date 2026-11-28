@@ -6,7 +6,7 @@
 # Targeted -dontwarn lines below cover the known noisy libraries.
 
 # ---- kotlinx.serialization (CRITICAL: launch crash v1.0.0/v1.0.1/v1.3.1-beta) ----
-# AppViewModel reads serialized rules/logs synchronously at construction. If R8
+# SettingsState reads serialized rules/logs synchronously at construction. If R8
 # strips the generated $$serializer or its descriptor classes, that read throws
 # immediately and the app flash-crashes on launch. Use the official rule set.
 -keepattributes *Annotation*, InnerClasses, Signature, Exceptions

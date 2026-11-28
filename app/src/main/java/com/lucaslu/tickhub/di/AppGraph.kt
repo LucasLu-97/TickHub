@@ -81,5 +81,9 @@ class AppGraph private constructor(val app: Application) {
         fun get(app: Application): AppGraph = instance ?: synchronized(this) {
             instance ?: AppGraph(app).also { instance = it }
         }
+
+        /** Existing graph without creating one — safe from background workers
+         *  (e.g. boot-time 401) where forcing init would add startup cost. */
+        fun peek(): AppGraph? = instance
     }
 }

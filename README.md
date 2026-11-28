@@ -19,7 +19,7 @@
 | 调度引擎 | ✅ 精确闹钟 + 网络等待 + dispatch + 补触发 + 开机重注册 |
 | 真机验收 | ✅ 连续夜间到次日准时触发，无睡死；重启 / 划后台仍生效 |
 | 原生 schedule | 由仓库侧自动化关闭，APP 不重复实现 |
-| 体积 / 功耗 | ✅ APK 约 2.13 MB（R8 瘦身）；结果轮询 5s 间隔（任务完成即停，无残留唤醒） |
+| 体积 / 功耗 | ✅ APK 约 2.13 MB（R8 瘦身）；结果轮询 5/15/30s 阶梯退避（任务完成即停，无残留唤醒） |
 
 ## 为什么需要它
 
@@ -74,7 +74,7 @@ APP 只在触发时发 HTTPS 请求，业务结果仍由各仓库原有的推送
 构建完全走 GitHub Actions，本地无需 Android SDK：
 
 ```bash
-git tag v2.0.0 && git push origin v2.0.0
+git tag v2.5.0 && git push origin v2.5.0
 ```
 
 Actions 自动完成：单测 → R8 关键 keep 规则校验 → R8 瘦身的签名 **APK** → 发布 Release。也可在 Actions 页手动触发 `workflow_dispatch` 产出 artifact。签名密钥存于仓库 Secrets，有效期至 2054 年。

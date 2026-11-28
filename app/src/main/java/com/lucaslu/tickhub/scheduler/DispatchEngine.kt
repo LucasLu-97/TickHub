@@ -113,7 +113,13 @@ class DispatchEngine(private val context: Context) {
             val (next, effective) = repository.computeNextFire(rule, java.time.LocalDateTime.now())
             val base = next?.let { RuleEngine.toEpochMillis(it) }
             repository.updateRuleFields(rule.id) { cur ->
-                cur.copy(nextFireAt = base, effectiveFireAt = effective, status = RuleStatus.ENABLED)
+                cur.copy(
+                    nextFireAt = base, effectiveFireAt = effective, status = RuleStatus.ENABLED,
+                    // Clear stale retry state from the old slot — recomputing from
+                    // `now` supersedes it; keeping it would leave dirty fields and
+                    // could mislead a later sync into re-arming an obsolete retry.
+                    retryAt = null, retryPlannedAt = null, retryFailedWfIds = emptyList()
+                )
             }?.let { updated ->
                 alarmScheduler.cancel(updated.id)
                 if (base != null && effective != null) alarmScheduler.scheduleWithSlot(updated, effective, base)
@@ -439,6 +445,12 @@ class DispatchEngine(private val context: Context) {
         if (httpCode == 401) {
             AppLogger.w("Engine", "rule=${rule.id.take(8)} 401 unauthorized -> clear token, re-login required")
             tokenStore.clearSync() // next launch shows logged-out; no pointless retries
+            // Reflect the invalidation in the UI immediately when the graph is
+            // already alive (don't force-init on the boot path). Without this the
+            // screen kept showing "logged in" with a dead token until restart.
+            com.lucaslu.tickhub.di.AppGraph.peek()?.updateLogin {
+                com.lucaslu.tickhub.ui.LoginUiState()
+            }
             // Make the invalidation visible now (not only on next launch), and
             // let the tap open the app so the user can re-authorize.
             com.lucaslu.tickhub.util.NotificationHelper.notifyAuthExpired(context)

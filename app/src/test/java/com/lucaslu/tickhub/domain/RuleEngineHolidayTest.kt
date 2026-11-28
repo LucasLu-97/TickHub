@@ -139,4 +139,18 @@ class RuleEngineHolidayTest {
         // Non-holiday rules unaffected.
         assertTrue(RuleEngine.holidaySlotValid(RuleType.DAILY, false, false))
     }
+
+    @Test
+    fun `resync skips disabled rules and rules with pending retry`() {
+        val now = 1_700_000_000_000L
+        assertTrue(RuleEngine.shouldResyncHolidayRule(RuleType.LEGAL_HOLIDAY, true, null, now))
+        assertTrue(RuleEngine.shouldResyncHolidayRule(RuleType.LEGAL_WORKDAY, true, null, now))
+        // Pending retry would be clobbered by rescheduling — skip.
+        assertFalse(RuleEngine.shouldResyncHolidayRule(RuleType.LEGAL_HOLIDAY, true, now + 60_000L, now))
+        // An already-elapsed retry is safe to resync.
+        assertTrue(RuleEngine.shouldResyncHolidayRule(RuleType.LEGAL_HOLIDAY, true, now - 60_000L, now))
+        // Disabled / non-holiday rules never resync.
+        assertFalse(RuleEngine.shouldResyncHolidayRule(RuleType.LEGAL_HOLIDAY, false, null, now))
+        assertFalse(RuleEngine.shouldResyncHolidayRule(RuleType.DAILY, true, null, now))
+    }
 }

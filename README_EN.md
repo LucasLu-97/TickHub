@@ -74,7 +74,7 @@ The app only sends HTTPS requests when a trigger fires. Business notifications a
 Everything builds in GitHub Actions — no local Android SDK needed:
 
 ```bash
-git tag v2.0.0 && git push origin v2.0.0
+git tag v2.5.0 && git push origin v2.5.0
 ```
 
 Actions runs unit tests → verifies R8 keep rules → builds an R8-shrunk signed **APK** → publishes a Release. You can also trigger `workflow_dispatch` manually for an artifact. The signing key lives in repo Secrets, valid until 2054.

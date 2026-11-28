@@ -33,6 +33,19 @@ object RuleEngine {
         nextFire == null && (type == RuleType.LEGAL_HOLIDAY || type == RuleType.LEGAL_WORKDAY)
 
     /**
+     * Whether a rule should be recomputed after holiday data arrives. Only
+     * ENABLED holiday rules with no in-flight retry qualify — rescheduling a
+     * rule with a pending retry would clobber the retry alarm (same PendingIntent
+     * identity) and lose the failed-workflow retry.
+     */
+    fun shouldResyncHolidayRule(
+        type: RuleType, enabled: Boolean, retryAt: Long?, nowMillis: Long
+    ): Boolean {
+        if (!enabled || (type != RuleType.LEGAL_HOLIDAY && type != RuleType.LEGAL_WORKDAY)) return false
+        return retryAt == null || retryAt <= nowMillis
+    }
+
+    /**
      * LEGAL_WORKDAY needs calendar data for BOTH the current and next year: its
      * scan reaches ~400 days ahead, and missing data there falls back to Mon-Fri
      * (would check in on statutory holidays / skip make-up weekends). Probe in
