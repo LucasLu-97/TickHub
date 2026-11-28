@@ -1,108 +1,88 @@
 # TickHub
 
-> Turn your phone into a reliable GitHub Actions scheduler · 把手机变成 GitHub Actions 的可靠调度中心
+Run your GitHub Actions on a schedule that lives on your phone.
 
-English · [简体中文](README.md)
+[简体中文](README.md) · English
 
-Replace GitHub's unreliable `on.schedule` with an Android phone: sign in to GitHub → scan repositories and workflows → configure trigger rules (time + recurrence) → your phone fires `POST /dispatches` on time via system alarms. Includes network waiting, missed-trigger catch-up, OEM ROM background resilience, real run-duration tracking and result notifications.
+## What it solves
 
-## Status
+GitHub's `on.schedule` gets delayed or skipped during peak hours. If you use it for daily check-ins or scheduled pulls, you occasionally miss a run.
 
-| Item | Status |
-| --- | --- |
-| Version | **v2.5.0 stable** |
-| Spec / architecture | ✅ [`docs/TickHub-开发需求文档.md`](docs/TickHub-开发需求文档.md) (Chinese) |
-| CI | ✅ GitHub Actions: build, unit tests, signing, Release publishing |
-| Login | ✅ GitHub OAuth Device Flow (built-in public Client ID, zero setup) |
-| Scan & manage | ✅ Repo / workflow scan, persistent selection, manual trigger |
-| Rules | ✅ 6 recurrence types (once / daily / weekly / legal workday / legal holiday / every N days), multi-slot, random jitter |
-| Scheduler | ✅ Exact alarms + network wait + dispatch + catch-up + reboot re-registration |
-| Device acceptance | ✅ Verified overnight-to-next-morning on-time triggers, no Doze sleep; reboot & background-kill resilient |
-| Native schedule | Disabled by repo-side automation; not duplicated in the app |
-| Size / power | ✅ ~2.13 MB APK (R8-shrunk); result polling with 5/15/30s backoff (stops on completion, no residual wake-ups) |
+TickHub moves the clock to your phone. A system alarm wakes the device at the set time and calls GitHub's `workflow_dispatch` API. If the network is down it waits; if the request fails it retries; if the phone was off it catches up. When the run finishes, you can see how long it took and whether it succeeded.
 
-## Why
+Your workflows stay exactly as they are. Only the question of *when they run* moves to your phone.
 
-GitHub Actions `on.schedule` on free tiers is frequently delayed or skipped during peak hours — bad for scheduled check-ins or recurring pulls. TickHub puts scheduling back on your own device: a system-level exact alarm wakes the phone, waits for network readiness, then calls GitHub's `workflow_dispatch` API, with retries, offline waiting, catch-up for missed runs, and real execution-result tracking.
-> Manually dispatched dev builds carry a low versionCode (so they never block future stable upgrades). If a stable release is already installed, use `adb install -r -d <dev.apk>` to allow downgrade, or uninstall first.
+## Do this first: turn off the schedule in your repo
 
-## Tech stack
+If you forked or cloned this setup, or your own repo already has an `on.schedule`, turn it off:
 
-- **Language**: Kotlin 2.4 (100% Kotlin, no legacy Java)
-- **UI**: Jetpack Compose + Material 3, MIUI-style typography and palette
-- **Architecture**: Single Activity + state-driven Compose screens; shared `AppGraph` (process singleton) holds infrastructure, with 5 domain ViewModels (Auth/Repo/Rule/History/Settings); Repository layer for data access
-- **Scheduling**: `AlarmManager.setExactAndAllowWhileIdle` + `BroadcastReceiver` + `WorkManager` (execution & result tracking)
-- **Storage**: DataStore Preferences (config / ordering / rules) + Android Keystore (encrypted token)
-- **Networking**: OkHttp + kotlinx.serialization (no redundant Retrofit dependency)
-- **Build**: Gradle 9.7 / AGP 9.3.1; release enables R8 code/resource shrinking with complete keep rules (obfuscation off for readable stacks + safe serialization), producing a signed APK
+```yaml
+on:
+  # schedule:
+  #   - cron: '0 0 * * *'   # comment out, or delete the block
+  workflow_dispatch:
+```
 
-~6,400 lines, clearly layered: `data` (models / storage) → `domain` (rule engine) → `network` (API) → `repository` → `scheduler` → `ui`.
+Otherwise GitHub's cloud and your phone will both trigger the same workflow — two runs a day. For check-in workflows, duplicate runs can get your account flagged.
+
+After syncing from upstream, check again: a merge can bring `schedule` back.
+
+**Don't want to do it by hand?** Paste this into Claude, Codex, Cursor, or any coding agent:
+
+> In this GitHub repo, disable every `on.schedule` (including `cron`) in all workflow files, keeping only `workflow_dispatch`. Then add a separate workflow that checks upstream for updates on a schedule. When it finds an update, merge it into my current branch, check again and disable any `schedule` the merge brought back, and finally use this standalone workflow as the single entry point to trigger the repo's original scheduled workflows in order via `workflow_dispatch` or `workflow_call`, following their original timings. Show me the diff before committing.
+
+With that in place, TickHub on your phone is the only thing firing your workflows. The upstream-check workflow updates code but never triggers a run itself.
 
 ## Install
 
-Download the latest signed APK from [Releases](https://github.com/LucasLu-97/TickHub/releases). Minimum Android 8.0 (API 26).
+Download the latest APK from [Releases](https://github.com/LucasLu-97/TickHub/releases). Android 8.0 or newer.
 
-> **IMPORTANT (package id changed in v2.2.6)**: applicationId changed from `com.lucaslu.tickhub` to `com.lucas.tickhub` (fixes a HyperOS notification-icon cache). When upgrading from an older build, **uninstall the old version first** — otherwise both apps coexist and cause **double scheduled triggers (duplicate check-ins)**; data does not migrate, so sign in and recreate rules.
+If you installed an older build (package `com.lucaslu.tickhub`), uninstall it first. Running both packages at once means two check-ins per day.
 
-## Permissions
+## Getting started
 
-For reliable scheduling the app needs:
+1. **Sign in**: open the app, tap "Sign in with GitHub", enter the device code on GitHub's official page, then come back. Seeing "GitHub CLI" as the app name is expected — it uses GitHub's public client ID.
+2. **Grant permissions**: in Settings, enable "Ignore battery optimizations", "Auto-start", and "Exact alarms". On Chinese ROMs, skipping these means alarms won't fire once the app is swiped away.
+3. **Pick workflows**: scan repos on the Repos tab, expand one, and select the workflows to manage. Tap "Run now" on a workflow to check the link works.
+4. **Create a rule**: on the Rules tab, choose workflows, set a time and repeat, and optionally add drift. One rule can hold several time slots.
+5. **Check results**: the History tab shows status and duration for each trigger.
 
-- **Auto-start** (mandatory on Chinese OEM ROMs, otherwise alarms die after swipe-away)
-- **Battery optimization exemption** (unrestricted battery)
-- **Exact alarm** permission (Android 12+)
-- **Notification** permission (Android 13+, for result notifications)
+If a scheduled run doesn't fire, turn on "Debug log" in Settings, reproduce it, then export from the log screen. The log records alarm registration and firing, network waiting, and the HTTP code of each attempt. It contains no token or device code, but it may include your username and repo names — check before sharing.
 
-The app only sends HTTPS requests when a trigger fires. Business notifications are still delivered by each repo's existing push channel. Tokens are encrypted in Keystore — never logged, never uploaded.
+Debug logging is off by default and writes nothing unless you enable it.
 
-## Usage
+## Card gestures
 
-1. **Sign in**: Open the app → "Sign in with GitHub" → enter the device code in the browser and authorize → return to the app (a brief "network unreachable, retrying" during the background switch is normal and self-resolves). The authorization page shows "GitHub CLI" as the app name — expected, because the official public Client ID is reused.
-2. **Grant permissions**: In Settings, enable battery exemption, auto-start, and exact alarms.
-3. **Scan repos**: Repos tab → "Scan repos & workflows" → expand a repo → select workflows to manage. Tap "Trigger now" to verify the link.
-4. **Create a rule**: Rules tab → New → select a repo and its workflows (cross-repo multi-select is split into per-repo rules) → set trigger time(s) → pick recurrence → optional jitter → save.
-5. **Verify**: Use "Trigger now" to confirm a success entry in History, then create a rule a few minutes ahead to test automatic firing.
-6. **Troubleshoot**: If a trigger misses, Settings → Debug log → "Copy all" to export logs (alarm registration/firing, network wait, each dispatch attempt's HTTP code and error). Logs contain no tokens or device codes.
+- Swipe a card left to reveal the delete icon. Tap the icon to delete, tap the card to cancel.
+- Long-press to enter multi-select; a select-all / delete / cancel bar appears.
+- Long-press the drag handle to reorder. Order is saved.
 
-### Card gestures
+## Privacy
 
-- **Swipe left** → red delete icon appears (tap to confirm; tap the card to cancel).
-- **Long press** → multi-select mode with "Select all / Delete / Cancel".
-- **Long-press drag handle** → lift and reorder (repo order globally; within-group order for rules), persisted locally.
+The token is stored in Android Keystore — never in logs, never uploaded. The app only makes HTTPS calls to GitHub when a rule fires. Results of the check-in itself still go through whatever notification your repo already uses.
 
-## Build
+Debug logs contain no token or device code, but may include your GitHub username, repo names, and workflow names. Know who you're sharing them with.
 
-Everything builds in GitHub Actions — no local Android SDK needed:
+Licensed under [Apache License 2.0](LICENSE). The OAuth client ID is GitHub's public value, not a secret.
+
+## Build it yourself
 
 ```bash
-git tag v2.5.0 && git push origin v2.5.0
+git tag v1.0.0 && git push origin v1.0.0
 ```
 
-Actions runs unit tests → verifies R8 keep rules → builds an R8-shrunk signed **APK** → publishes a Release. You can also trigger `workflow_dispatch` manually for an artifact. The signing key lives in repo Secrets, valid until 2054.
+GitHub Actions runs the tests, checks the R8 keep rules, signs the build, and publishes the APK. The signing key lives in repository Secrets.
 
-Local build (Android SDK required):
+You can also trigger the workflow manually for a test artifact. Those builds have a low version code — if you already have a release installed, use `adb install -r -d <apk>` to allow the downgrade, or uninstall first.
+
+Local build (needs Android SDK):
 
 ```bash
-# APK only for now (store submission not planned yet)
 ./gradlew assembleRelease \
-  -PversionName=2.5.0 -PversionCode=2050100 \
+  -PversionName=1.0.0 -PversionCode=1000100 \
   -PgithubClientId=<your GitHub OAuth Client ID>
 ```
 
-## Usage & privacy
+## Docs
 
-- For personal, lawful automation only. Ensure target workflows and any third-party services comply with their terms; the author is not liable for third-party account-policy outcomes.
-- Authorize only on the official `github.com/login/device` page; never enter the device code elsewhere.
-- Debug logs contain **no token or device code**, but may include your GitHub username, repository and workflow names — check the recipient before sharing.
-
-## License
-
-Open-sourced under the [Apache License 2.0](LICENSE) — commercial use, modification and redistribution allowed with attribution. The bundled OAuth Client ID is GitHub's official public value (not a secret); inject your own at build time via `-PgithubClientId` if needed.
-
-## Publishing to app stores (not done yet)
-
-The project currently ships via GitHub Releases only; CI produces a signed **APK** and **no AAB / mapping.txt**. Store submission would require: `bundleRelease` for AAB, a privacy policy URL, Data Safety form, content rating, target audience, and uploading mapping.txt for crash deobfuscation.
-
-## Documentation
-
-Full spec, architecture, data model, API contracts, risks and handover guide: [`docs/TickHub-开发需求文档.md`](docs/TickHub-开发需求文档.md) (Chinese).
+Requirements, architecture, data model, API contract, and migration notes are in [`docs/TickHub-开发需求文档.md`](docs/TickHub-开发需求文档.md).
