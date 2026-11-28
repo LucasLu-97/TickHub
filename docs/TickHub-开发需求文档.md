@@ -1462,4 +1462,19 @@ CI 全绿，**45 个 JVM 单测**，二次审视复核关键修复通过。按�
 **审视确认**：三项修复无新P0/P1/P2；分页硬上限(2000仓库)、scan失败数文案被覆盖等P3记录backlog。CI全绿51单测。未发版，用户手机仍v2.5.0。
 
 ---
+## 52. 架构分层重构（2026-11-28，未发版）
+
+用户要求做掉分层越层。四项重构：
+① L10n 拆分：Composable t() 移到 util/L10nCompose.kt，L10n.kt 无 Compose 依赖→network 用 tNow 不再间接依赖 UI 框架；
+② DispatchEngine 注入 onAuthExpired 回调，不再反向依赖 di/ui；
+③ 新增 di/AppServices.kt 统一基础设施容器，AppGraph 复用其依赖，后台入口(BootReceiver/DispatchWorker/RunTrackerWorker)不再手工 new；
+④ HolidayCalendar 移到 repository 层（data 层留空壳注释，push脚本不删远程文件），HolidayDay/YearData 模型放 data/HolidayModels.kt 避免 network↔repository 环。
+
+**审视抓到回归并修复**：首版把 401 回调绑在 AppGraph 的独立引擎上，但真正 dispatch 的 Worker 用 AppServices 的 no-op 引擎→401不再更新UI。修法：改为 AppServices 单一引擎 + `@Volatile authExpiredListener` 注册机制，AppGraph init 注册 UI 同步回调；DispatchEngine 构造注入共享依赖（不再是两个引擎各自 new）。复核确认 401 链条闭合(catchUp/Worker/UI 同一引擎)、属性初始化顺序安全、线程安全、无新 P0/P1/P2。
+
+**顺带清理**：删除 updateRule/setThemeMode 两个死方法。
+
+**状态**：main 未发版，用户手机仍 v2.5.0；CI 全绿 51 单测。
+
+---
 > 文档结束。任何与实现不一致之处，以「实际代码 + 本文档更新」为准；请接手人持续维护本文档。
