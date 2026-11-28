@@ -34,6 +34,9 @@ jobs:
             TAG="${GITHUB_REF_NAME}"
             VERSION_NAME="${TAG#v}"
           else
+            # Manual dev builds: keep a low versionCode so they never block the
+            # upgrade path to future stable releases. README notes that a dev
+            # build must be installed with `adb install -r -d` over a stable.
             VERSION_NAME="0.0.1-dev-${GITHUB_RUN_NUMBER}"
           fi
           # Semantic versionCode: MAJOR*1e6 + MINOR*1e4 + PATCH*100 + (0..99).

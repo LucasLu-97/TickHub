@@ -24,6 +24,7 @@ Replace GitHub's unreliable `on.schedule` with an Android phone: sign in to GitH
 ## Why
 
 GitHub Actions `on.schedule` on free tiers is frequently delayed or skipped during peak hours — bad for scheduled check-ins or recurring pulls. TickHub puts scheduling back on your own device: a system-level exact alarm wakes the phone, waits for network readiness, then calls GitHub's `workflow_dispatch` API, with retries, offline waiting, catch-up for missed runs, and real execution-result tracking.
+> Manually dispatched dev builds carry a low versionCode (so they never block future stable upgrades). If a stable release is already installed, use `adb install -r -d <dev.apk>` to allow downgrade, or uninstall first.
 
 ## Tech stack
 

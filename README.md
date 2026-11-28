@@ -79,6 +79,8 @@ git tag v2.5.0 && git push origin v2.5.0
 
 Actions 自动完成：单测 → R8 关键 keep 规则校验 → R8 瘦身的签名 **APK** → 发布 Release。也可在 Actions 页手动触发 `workflow_dispatch` 产出 artifact。签名密钥存于仓库 Secrets，有效期至 2054 年。
 
+> 手动触发的 dev 包 versionCode 很低（不会挡住未来正式版升级），若手机上已装正式版，需用 `adb install -r -d <dev.apk>` 允许降级安装，或先卸载再装。
+
 本地构建（需 Android SDK）：
 
 ```bash
