@@ -1,20 +1,28 @@
 # TickHub
 
-Run your GitHub Actions on a schedule that lives on your phone.
+Turn your phone into a scheduler for GitHub Actions.
 
 [简体中文](README.md) · English
 
-## What it solves
+GitHub's `on.schedule` can be delayed or skipped during busy periods. For daily check-ins, syncs, or scheduled pulls, one missed run is already too many.
 
-GitHub's `on.schedule` gets delayed or skipped during peak hours. If you use it for daily check-ins or scheduled pulls, you occasionally miss a run.
+TickHub is an Android app that puts the timing on your device. When a rule is due, it calls GitHub's `workflow_dispatch` API. Your workflows stay in GitHub unchanged; your phone decides when to start them. If the network is down, TickHub waits. If a request fails, it retries. If the phone was off or offline when a run was due, it catches up once the device is back.
 
-TickHub moves the clock to your phone. A system alarm wakes the device at the set time and calls GitHub's `workflow_dispatch` API. If the network is down it waits; if the request fails it retries; if the phone was off it catches up. When the run finishes, you can see how long it took and whether it succeeded.
+## Why TickHub
 
-Your workflows stay exactly as they are. Only the question of *when they run* moves to your phone.
+- **Local scheduling**: daily, weekly, every N days, or one-time rules, with multiple time slots, randomized drift, and statutory holidays.
+- **No lost triggers offline**: a network outage doesn't immediately turn a run into a failure; TickHub continues once the network is back.
+- **Trackable retries**: request failures and workflow failures are handled separately, so the retry chain stays visible.
+- **Catch-up runs**: triggers missed while the phone was off or offline are made up after it recovers.
+- **Results you can review**: trigger time, HTTP status, workflow duration, and final result are recorded; result tracking can be turned on as needed.
+- **One trigger source**: once `on.schedule` is disabled, TickHub is the only scheduled entry point.
+- **Debugging on demand**: debug logging is off by default and only enabled when you need it.
 
-## Do this first: turn off the schedule in your repo
+## Quick start
 
-If you forked or cloned this setup, or your own repo already has an `on.schedule`, turn it off:
+### 1. Disable `on.schedule` in your repository
+
+If you forked a template or your repository already has `on.schedule`, turn it off first. Otherwise GitHub and TickHub will both trigger the same workflow — two runs a day. For check-in workflows, duplicate runs can easily get flagged.
 
 ```yaml
 on:
@@ -23,57 +31,80 @@ on:
   workflow_dispatch:
 ```
 
-Otherwise GitHub's cloud and your phone will both trigger the same workflow — two runs a day. For check-in workflows, duplicate runs can get your account flagged.
+Check it again after syncing from upstream: a merge can bring `schedule` back.
 
-After syncing from upstream, check again: a merge can bring `schedule` back.
+<details>
+<summary>Let an agent do it</summary>
 
-**Don't want to do it by hand?** Paste this into Claude, Codex, Cursor, or any coding agent:
+Paste this into Claude, Codex, Cursor, or another coding agent:
 
-> In this GitHub repo, disable every `on.schedule` (including `cron`) in all workflow files, keeping only `workflow_dispatch`. Then add a separate workflow that checks upstream for updates on a schedule. When it finds an update, merge it into my current branch, check again and disable any `schedule` the merge brought back, and finally use this standalone workflow as the single entry point to trigger the repo's original scheduled workflows in order via `workflow_dispatch` or `workflow_call`, following their original timings. Show me the diff before committing.
+```text
+Check all workflow files in this GitHub repository, disable on.schedule (including cron), and keep only workflow_dispatch. Add a separate workflow whose only job is to check upstream for updates. When it finds one, merge it into the current branch, then disable any schedule the merge brought back. Use this standalone workflow as the single entry point to trigger the workflows that were previously scheduled, following their original timings via workflow_dispatch or workflow_call. Show me the diff before committing.
+```
 
-With that in place, TickHub on your phone is the only thing firing your workflows. The upstream-check workflow updates code but never triggers a run itself.
+</details>
 
-## Install
+### 2. Install the APK
 
-Download the latest APK from [Releases](https://github.com/LucasLu-97/TickHub/releases). Android 8.0 or newer.
+Download the latest build from [Releases](https://github.com/LucasLu-97/TickHub/releases). Android 8.0 or newer is required.
 
-If you installed an older build (package `com.lucaslu.tickhub`), uninstall it first. Running both packages at once means two check-ins per day.
+The current package name is `com.lucas.tickhub`. If you installed an older build (`com.lucaslu.tickhub`), uninstall it first; otherwise both apps will trigger runs separately.
 
-## Getting started
+### 3. Sign in with GitHub
 
-1. **Sign in**: open the app, tap "Sign in with GitHub", enter the device code on GitHub's official page, then come back. Seeing "GitHub CLI" as the app name is expected — it uses GitHub's public client ID.
-2. **Grant permissions**: in Settings, enable "Ignore battery optimizations", "Auto-start", and "Exact alarms". On Chinese ROMs, skipping these means alarms won't fire once the app is swiped away.
-3. **Pick workflows**: scan repos on the Repos tab, expand one, and select the workflows to manage. Tap "Run now" on a workflow to check the link works.
-4. **Create a rule**: on the Rules tab, choose workflows, set a time and repeat, and optionally add drift. One rule can hold several time slots.
-5. **Check results**: the History tab shows status and duration for each trigger.
+Open the app and tap "Sign in with GitHub". A device code will appear in your browser; enter it on GitHub's official page, authorize the app, then switch back.
 
-If a scheduled run doesn't fire, turn on "Debug log" in Settings, reproduce it, then export from the log screen. The log records alarm registration and firing, network waiting, and the HTTP code of each attempt. It contains no token or device code, but it may include your username and repo names — check before sharing.
+Seeing "GitHub CLI" as the app name is expected — the app uses GitHub's public client ID.
 
-Debug logging is off by default and writes nothing unless you enable it.
+### 4. Grant the required permissions
+
+In Settings, enable:
+
+- Ignore battery optimizations / unrestricted battery usage
+- Auto-start
+- Allow setting exact alarms
+
+These matter on Chinese ROMs. Without them, alarms may not fire after the app is swiped from the background.
+
+### 5. Pick workflows and create rules
+
+Scan repositories on the Repos tab, expand a repository, and select the workflows you want to manage. You can tap "Run now" first to check the connection.
+
+On the Rules tab, create a rule, choose workflows, set the time and repeat pattern, and add drift if needed. One rule can contain several time slots.
+
+### 6. Check the results
+
+The History tab shows the status, HTTP result, and duration of each trigger. When result tracking is enabled, you can also review whether the workflow itself finished successfully.
+
+## A run didn't fire?
+
+Turn on "Debug log" in Settings, reproduce the issue, then export the log from the log screen.
+
+The log records alarm registration and firing, network waiting, and the HTTP status of each attempt. It contains no token or device code, but it may include your GitHub username, repository names, and workflow names — check before sharing.
+
+Debug logging is off by default and writes nothing until you enable it.
 
 ## Card gestures
 
-- Swipe a card left to reveal the delete icon. Tap the icon to delete, tap the card to cancel.
-- Long-press to enter multi-select; a select-all / delete / cancel bar appears.
-- Long-press the drag handle to reorder. Order is saved.
+- Swipe a card left to reveal the delete icon. Tap the icon to delete, or tap the card to cancel.
+- Long-press a card to enter multi-select; a select-all / delete / cancel bar appears.
+- Long-press the drag handle to reorder. The order is saved.
 
-## Privacy
+## Privacy and security
 
-The token is stored in Android Keystore — never in logs, never uploaded. The app only makes HTTPS calls to GitHub when a rule fires. Results of the check-in itself still go through whatever notification your repo already uses.
+The token is stored in Android Keystore — never in logs, never uploaded. The app only makes HTTPS calls to GitHub when a rule fires. Notifications about the actual check-in or task still come from your repository's own workflow.
 
-Debug logs contain no token or device code, but may include your GitHub username, repo names, and workflow names. Know who you're sharing them with.
-
-Licensed under [Apache License 2.0](LICENSE). The OAuth client ID is GitHub's public value, not a secret.
+The OAuth client ID is GitHub's public value, not a secret.
 
 ## Build it yourself
+
+Push a tag and GitHub Actions will run the tests, check the R8 keep rules, sign the build, and publish the APK. The signing key lives in repository Secrets.
 
 ```bash
 git tag v1.0.0 && git push origin v1.0.0
 ```
 
-GitHub Actions runs the tests, checks the R8 keep rules, signs the build, and publishes the APK. The signing key lives in repository Secrets.
-
-You can also trigger the workflow manually for a test artifact. Those builds have a low version code — if you already have a release installed, use `adb install -r -d <apk>` to allow the downgrade, or uninstall first.
+You can also trigger the workflow manually for a test artifact. Those builds have a lower version code — uninstall the release first, or use `adb install -r -d <apk>` to allow the downgrade.
 
 Local build (needs Android SDK):
 
@@ -86,3 +117,7 @@ Local build (needs Android SDK):
 ## Docs
 
 Requirements, architecture, data model, API contract, and migration notes are in [`docs/TickHub-开发需求文档.md`](docs/TickHub-开发需求文档.md).
+
+## License
+
+Licensed under [Apache License 2.0](LICENSE).
