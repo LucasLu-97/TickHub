@@ -51,6 +51,33 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /**
+     * After holiday data arrives, recompute LEGAL_HOLIDAY/LEGAL_WORKDAY rules
+     * that may still be parked on a 30-day probe slot. Field-level patch keeps
+     * any concurrent retry state intact. No-op for other rule types.
+     */
+    private suspend fun resyncHolidayRulesInternal() {
+        val now = java.time.LocalDateTime.now()
+        val holidayRules = c.repository.getRulesOnce().filter {
+            it.status == RuleStatus.ENABLED &&
+                (it.type == com.lucaslu.tickhub.data.RuleType.LEGAL_HOLIDAY ||
+                 it.type == com.lucaslu.tickhub.data.RuleType.LEGAL_WORKDAY)
+        }
+        if (holidayRules.isEmpty()) return
+        AppLogger.i("Holiday", "resync ${holidayRules.size} holiday rule(s) after data refresh")
+        for (rule in holidayRules) {
+            val (next, effective) = c.repository.computeNextFire(rule, now)
+            if (next == null || effective == null) {
+                c.alarmScheduler.cancel(rule.id)
+                continue
+            }
+            val updated = c.repository.updateRuleFields(rule.id) { cur ->
+                cur.copy(nextFireAt = RuleEngine.toEpochMillis(next), effectiveFireAt = effective)
+            } ?: continue
+            c.alarmScheduler.scheduleWithSlot(updated, effective, updated.nextFireAt!!)
+        }
+    }
+
     /** Force-refresh holiday data from GitHub (settings toggle = explicit update).
      *  Bypasses the "already fetched" cache so toggling off/on really updates. */
     fun refreshHolidays() {
@@ -61,6 +88,12 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
             // otherwise the Dec-17 auto pull would be suppressed forever.
             val nextYear = java.time.LocalDate.now().year + 1
             if (result.years.contains(nextYear)) c.repository.setHolidayAnnualFetchYear(java.time.LocalDate.now().year)
+            // P1: data just arrived — recompute holiday rules still parked on a
+            // 30-day probe slot, otherwise the next real holiday is silently
+            // skipped for up to 30 days even though the user saw "updated".
+            if (result.ok && result.years.contains(java.time.LocalDate.now().year)) {
+                resyncHolidayRulesInternal()
+            }
             // Always notify on a manual toggle so the user gets a definite answer:
             // 0 = new data fetched, 1 = already current, 2 = failed.
             // force=true always hits the network, so "already current" (outcome 1)
@@ -97,7 +130,10 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
             val result = com.lucaslu.tickhub.data.HolidayCalendar.refresh(getApplication())
             if (janFallback) c.repository.markHolidayJanFallbackDone() // one attempt per January
             val nextFetched = result.years.contains(nextYear)
-            if (nextFetched) c.repository.setHolidayAnnualFetchYear(today.year)
+            if (nextFetched) {
+                c.repository.setHolidayAnnualFetchYear(today.year)
+                resyncHolidayRulesInternal()
+            }
             AppLogger.i("Holiday", "annual refresh result=${result.ok} nextFetched=$nextFetched years=${result.years}")
             com.lucaslu.tickhub.util.NotificationHelper.notifyHolidayRefresh(getApplication(), if (nextFetched) 0 else 2, manual = false, years = result.years)
         }
