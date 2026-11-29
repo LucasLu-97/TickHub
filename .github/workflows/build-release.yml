@@ -179,7 +179,9 @@ jobs:
             if printf '%s\n' "$CERTS" | grep -qi "CN=Android Debug"; then
               echo "DEBUG-SIGNED RELEASE!"; exit 1
             fi
-            printf '%s\n' "$CERTS" | grep -q "Signer #1 certificate DN" || { echo "No signer certificate"; exit 1; }
+            # apksigner 新版本输出 "V2 Signer: certificate DN"，旧版本是
+            # "Signer #1 certificate DN"；两者都接受，避免 runner 升级误判。
+            printf '%s\n' "$CERTS" | grep -Eq "Signer( #1|:) certificate DN" || { echo "No signer certificate"; exit 1; }
             echo "APK signature verified (release key)"
           fi
 
