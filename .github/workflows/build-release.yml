@@ -182,12 +182,10 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/')
         env:
           VERSION_NAME: ${{ steps.version.outputs.name }}
-          VERSION_CODE: ${{ steps.version.outputs.code }}
-          IS_BETA: ${{ steps.version.outputs.is_beta }}
         run: |
           set -euo pipefail
-          # Every published version must have a CHANGELOG section. Beta tags
-          # reuse the corresponding base version's section.
+          # Release 正文只放当前版本的更新日志本身；不再重复标题、功能介绍
+          # 和 ROM 提示。Beta 复用对应基础版本章节。
           CHANGELOG_VERSION="${VERSION_NAME%%-*}"
           CHANGELOG_SECTION=$(awk -v ver="$CHANGELOG_VERSION" '
             index($0, "## [" ver "]") == 1 { found=1; print; next }
@@ -197,38 +195,7 @@ jobs:
           [ -n "$CHANGELOG_SECTION" ] || {
             echo "Missing CHANGELOG.md section for v${CHANGELOG_VERSION}"; exit 1
           }
-
-          if [ "$IS_BETA" = "true" ]; then
-            cat > RELEASE_BODY.md <<EOF
-          TickHub Android 测试版构建（由 Actions 自动签名产出）。
-
-          - 版本：v${VERSION_NAME}（versionCode ${VERSION_CODE}）
-          - 签名：与后续更新使用同一密钥
-
-          > 测试版，仅供作者与受邀者使用。
-          EOF
-          else
-            cat > RELEASE_BODY.md <<EOF
-          # TickHub v${VERSION_NAME}
-
-          把手机变成 GitHub Actions 的定时任务调度中心。
-
-          - 登录：GitHub OAuth Device Flow，装完即用
-          - 调度：精确闹钟 + 网络等待 + dispatch + 补触发，夜间到点准时触发
-          - 规则：单次 / 每天 / 每周 / 法定工作日 / 法定节假日 / 每隔 N 天，支持一天多时段
-          - 结果：追踪真实执行时长并通知，漏触发自动补跑
-          - 架构：100% Kotlin + Compose + WorkManager，R8 瘦身，轻量级低功耗
-
-          完整文档见 README。
-
-          > 国产 ROM 请务必开启自启动 + 电池无限制 + 精确闹钟，否则后台定时可能失效。
-          EOF
-          fi
-
-          # Append via printf so backticks or dollar signs in CHANGELOG.md are
-          # never interpreted by the shell.
-          printf '\n## 更新日志\n\n' >> RELEASE_BODY.md
-          printf '%s\n' "$CHANGELOG_SECTION" >> RELEASE_BODY.md
+          printf '%s\n' "$CHANGELOG_SECTION" > RELEASE_BODY.md
 
       - name: Create/Update GitHub Release
         if: startsWith(github.ref, 'refs/tags/')
