@@ -52,19 +52,17 @@ object HolidayCalendar {
     data class RefreshResult(val ok: Boolean, val years: List<Int>)
 
     /**
-     * Fetch current + next year holiday data (in December also year+2). Next-year
-     * notices are usually published by early December, so we attempt them but
-     * tolerate failure. A year is fetched at most once (persisted in fetched-years)
-     * unless forced. Years are merged by year key, so no adjacent conflicts.
+     * Fetch current + next year holiday data only. Next-year notices are not
+     * always published early; when unavailable that year falls back to the
+     * ordinary calendar instead of being probed forever. A year is fetched at
+     * most once (persisted in fetched-years) unless forced. Years are merged
+     * by year key, so no adjacent conflicts.
      */
     suspend fun refresh(context: Context, force: Boolean = false): RefreshResult {
         val today = LocalDate.now()
         val nowYear = today.year
-        // 12 月多试 year+2：computeNextFire 的 400 天扫描在年末能走到 year+2，
-        // 加载窗口是 year-1..year+2，这里对齐；拉取失败照旧 tolerated。
-        val targets = if (today.monthValue == 12) {
-            listOf(nowYear, nowYear + 1, nowYear + 2)
-        } else listOf(nowYear, nowYear + 1)
+        // 只维护当年+明年；明年未发布时按普通日历日处理，不再尝试 year+2。
+        val targets = listOf(nowYear, nowYear + 1)
         val prefs = context.holidayDataStore.data.first()
         val fetched = (prefs[KEY_HOLIDAY_FETCHED_FOR] ?: "").split(",").map { it.trim() }.filter { it.isNotBlank() }.toSet()
         val all = readAll(context)
@@ -94,12 +92,9 @@ object HolidayCalendar {
             }
         }
         if (changed) {
-            // Prune stale years on every successful refresh. computeNextFire only
-            // ever reads year-1..year+2, so older years are pure accumulated cache.
-            // computeNextFire loads year-1..year+2, so keep the same window;
-            // dropping year+2 would silently fall back to Mon-Fri in a late
-            // December 400-day scan.
-            val keepRange = (nowYear - 1..nowYear + 2)
+            // Prune stale years on every successful refresh: only current+next
+            // year are used; older/beyond years fall back to ordinary calendar.
+            val keepRange = (nowYear..nowYear + 1)
             val pruned = all.filter { it.year in keepRange }
             val newFetched = (fetched + fetchedYears)
                 .filter { it.toIntOrNull() in keepRange }
@@ -124,8 +119,11 @@ object HolidayCalendar {
         return date.dayOfWeek.value <= 5
     }
 
-    /** Is this date a statutory holiday (day off)? */
+    /** Is this date a statutory holiday (day off)? When that year's data has
+     *  not been published yet, fall back to the ordinary calendar: weekends
+     *  are off days. A year with data but no matching entry is NOT a holiday. */
     fun isLegalHoliday(data: HolidayYearData, date: LocalDate): Boolean {
+        if (data.days.isEmpty()) return date.dayOfWeek.value > 5
         val entry = data.days.firstOrNull { it.date == date.toString() }
         return entry?.isOffDay == true
     }

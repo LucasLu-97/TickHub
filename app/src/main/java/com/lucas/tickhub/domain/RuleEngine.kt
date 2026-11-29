@@ -16,11 +16,17 @@ import java.time.temporal.ChronoUnit
  */
 object RuleEngine {
 
-    /** Pure guard used before a holiday rule dispatches: a probe slot must not
-     *  check in on an ordinary day. No data or a non-matching date => invalid. */
-    fun holidaySlotValid(type: RuleType, hasCalendarData: Boolean, dateMatches: Boolean): Boolean {
+    /** Pure guard used before a holiday rule dispatches. With calendar data the
+     *  date must match that data; without data (e.g. next-year notices not yet
+     *  published) the ordinary calendar decides: weekends off, weekdays on. */
+    fun holidaySlotValid(
+        type: RuleType,
+        hasCalendarData: Boolean,
+        dateMatches: Boolean,
+        ordinaryCalendarMatches: Boolean
+    ): Boolean {
         if (type != RuleType.LEGAL_HOLIDAY && type != RuleType.LEGAL_WORKDAY) return true
-        return hasCalendarData && dateMatches
+        return if (hasCalendarData) dateMatches else ordinaryCalendarMatches
     }
 
     /**
@@ -46,19 +52,14 @@ object RuleEngine {
     }
 
     /**
-     * LEGAL_WORKDAY needs current-year data; next-year data is only relevant
-     * once the scan can cross into that year (December). Probing all year just
-     * because next-year notices are not published yet would freeze the rule
-     * for ~11 months. WEEKDAYS never needs holiday data.
+     * Only the CURRENT year's calendar is mandatory. Next-year notices may be
+     * unpublished for months; waiting for them would freeze LEGAL_* rules, so
+     * next year simply falls back to the ordinary calendar (weekends off,
+     * weekdays on). WEEKDAYS never needs holiday data.
      */
-    fun workdayNeedsProbe(
-        type: RuleType,
-        currentYearHasData: Boolean,
-        nextYearHasData: Boolean,
-        monthValue: Int
-    ): Boolean =
-        type == RuleType.LEGAL_WORKDAY &&
-            (!currentYearHasData || (monthValue == 12 && !nextYearHasData))
+    fun workdayNeedsProbe(type: RuleType, currentYearHasData: Boolean): Boolean =
+        (type == RuleType.LEGAL_WORKDAY || type == RuleType.LEGAL_HOLIDAY) &&
+            !currentYearHasData
 
     private val dateFormatter = DateTimeFormatter.ISO_LOCAL_DATE
 

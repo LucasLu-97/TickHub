@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.lucas.tickhub.data.HolidayYearData
 import com.lucas.tickhub.data.RepoItem
 import com.lucas.tickhub.data.Rule
 import com.lucas.tickhub.data.RuleStatus
@@ -117,28 +118,28 @@ class AppRepository(private val context: Context, private val api: GitHubApi) {
     suspend fun getLogsOnce(): List<TriggerLog> = logs.first()
 
     /** Compute next fire time with holiday calendar + deterministic drift.
-     *  Loads the current AND next year so cross-year holidays (e.g. New Year in
-     *  December) resolve correctly instead of returning null. */
+     *  Only the current and next year are loaded. If next-year data has not
+     *  been published, that year falls back to the ordinary calendar. */
     suspend fun computeNextFire(rule: Rule, from: LocalDateTime): Pair<LocalDateTime?, Long?> {
         val year = from.year
-        // Load year-1..year+2 (M5): a 400-day scan in late December can reach
-        // year+2; using the wrong year's calendar could fire on a weekend.
-        val years = (year - 1..year + 2).associateWith { HolidayCalendar.load(context, it) }
+        // 只加载当年+明年；超出窗口的年份用空数据走普通日历兜底。
+        val years = (year..year + 1).associateWith { HolidayCalendar.load(context, it) }
         val isWorkday: (LocalDate) -> Boolean = { d ->
-            HolidayCalendar.isLegalWorkday(years[d.year] ?: years.getValue(year), d)
+            HolidayCalendar.isLegalWorkday(
+                years[d.year] ?: HolidayYearData(d.year, emptyList()), d
+            )
         }
         val isHoliday: (LocalDate) -> Boolean = { d ->
-            HolidayCalendar.isLegalHoliday(years[d.year] ?: years.getValue(year), d)
+            HolidayCalendar.isLegalHoliday(
+                years[d.year] ?: HolidayYearData(d.year, emptyList()), d
+            )
         }
 
-        // LEGAL_WORKDAY's 400-day scan can fall back to Mon-Fri, so guard it
-        // here. Current-year data is always required; next-year data matters
-        // only in December, when the scan can actually cross the year boundary.
+        // 只有当年数据缺失才需要探测；明年数据未发布不等同于探测，
+        // 直接按普通日历日处理，避免规则冻结 11 个月。
         val workdayDataMissing = RuleEngine.workdayNeedsProbe(
             rule.type,
-            years.getValue(year).days.isNotEmpty(),
-            years.getValue(year + 1).days.isNotEmpty(),
-            from.monthValue
+            years.getValue(year).days.isNotEmpty()
         )
         if (workdayDataMissing) {
             com.lucas.tickhub.util.AppLogger.w("Repo", "workday calendar missing for ${rule.id.take(8)} — keep ENABLED, probe in 30d")
@@ -182,10 +183,9 @@ class AppRepository(private val context: Context, private val api: GitHubApi) {
     }
 
     /**
-     * Guard for holiday rules: a probe slot (scheduled while calendar data was
-     * missing) must NOT dispatch a real check-in on an ordinary day. Returns
-     * false when the calendar for that date is unavailable or the date is not
-     * actually a matching holiday/workday. Other rule types are always valid.
+     * Guard for holiday rules. With calendar data the date must match it;
+     * without data (next-year notices unpublished) the ordinary calendar
+     * decides: weekends off, weekdays on. Other rule types are always valid.
      */
     suspend fun isHolidaySlotValid(rule: Rule, atEpoch: Long): Boolean {
         // 非 LEGAL_* 规则没有假日语义，直接放行，避免无谓读取假日 DataStore。
@@ -193,12 +193,19 @@ class AppRepository(private val context: Context, private val api: GitHubApi) {
         val date = java.time.Instant.ofEpochMilli(atEpoch)
             .atZone(java.time.ZoneId.systemDefault()).toLocalDate()
         val data = HolidayCalendar.load(context, date.year)
+        val ordinaryMatches = if (rule.type == RuleType.LEGAL_HOLIDAY) {
+            date.dayOfWeek.value > 5
+        } else {
+            date.dayOfWeek.value <= 5
+        }
         val matches = if (rule.type == RuleType.LEGAL_HOLIDAY) {
             HolidayCalendar.isLegalHoliday(data, date)
         } else {
             HolidayCalendar.isLegalWorkday(data, date)
         }
-        return RuleEngine.holidaySlotValid(rule.type, data.days.isNotEmpty(), matches)
+        return RuleEngine.holidaySlotValid(
+            rule.type, data.days.isNotEmpty(), matches, ordinaryMatches
+        )
     }
 
     suspend fun getRuleOnce(id: String): Rule? = getRulesOnce().firstOrNull { it.id == id }

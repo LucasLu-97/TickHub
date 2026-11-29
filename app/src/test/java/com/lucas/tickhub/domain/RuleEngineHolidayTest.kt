@@ -115,30 +115,31 @@ class RuleEngineHolidayTest {
     }
 
     @Test
-    fun `legal workday probes only when needed data is missing`() {
-        // Current-year data is always required; next-year data matters only in
-        // December when a 400-day scan can cross the year boundary.
-        assertFalse(RuleEngine.workdayNeedsProbe(RuleType.LEGAL_WORKDAY, true, false, 1))
-        assertTrue(RuleEngine.workdayNeedsProbe(RuleType.LEGAL_WORKDAY, false, true, 1))
-        assertTrue(RuleEngine.workdayNeedsProbe(RuleType.LEGAL_WORKDAY, false, false, 12))
-        assertTrue(RuleEngine.workdayNeedsProbe(RuleType.LEGAL_WORKDAY, true, false, 12))
-        assertFalse(RuleEngine.workdayNeedsProbe(RuleType.LEGAL_WORKDAY, true, true, 12))
+    fun `holiday rules probe only when current year data is missing`() {
+        // Next-year data may be unpublished for months; that must not freeze
+        // LEGAL_* rules — the ordinary calendar is used instead.
+        assertFalse(RuleEngine.workdayNeedsProbe(RuleType.LEGAL_WORKDAY, true))
+        assertTrue(RuleEngine.workdayNeedsProbe(RuleType.LEGAL_WORKDAY, false))
+        assertFalse(RuleEngine.workdayNeedsProbe(RuleType.LEGAL_HOLIDAY, true))
+        assertTrue(RuleEngine.workdayNeedsProbe(RuleType.LEGAL_HOLIDAY, false))
         // WEEKDAYS never needs holiday data.
-        assertFalse(RuleEngine.workdayNeedsProbe(RuleType.WEEKDAYS, false, false, 12))
+        assertFalse(RuleEngine.workdayNeedsProbe(RuleType.WEEKDAYS, false))
     }
 
     @Test
-    fun `holiday probe slot must not dispatch on a non-matching day`() {
-        // A probe slot scheduled while data was missing must never check in on
-        // an ordinary day (no data => invalid, non-matching date => invalid).
-        assertFalse(RuleEngine.holidaySlotValid(RuleType.LEGAL_HOLIDAY, false, false))
-        assertFalse(RuleEngine.holidaySlotValid(RuleType.LEGAL_HOLIDAY, false, true))
-        assertFalse(RuleEngine.holidaySlotValid(RuleType.LEGAL_HOLIDAY, true, false))
-        assertTrue(RuleEngine.holidaySlotValid(RuleType.LEGAL_HOLIDAY, true, true))
-        assertFalse(RuleEngine.holidaySlotValid(RuleType.LEGAL_WORKDAY, true, false))
-        assertTrue(RuleEngine.holidaySlotValid(RuleType.LEGAL_WORKDAY, true, true))
+    fun `holiday slot uses calendar data when present and ordinary calendar otherwise`() {
+        // With data, the date must match that data.
+        assertFalse(RuleEngine.holidaySlotValid(RuleType.LEGAL_HOLIDAY, true, false, true))
+        assertTrue(RuleEngine.holidaySlotValid(RuleType.LEGAL_HOLIDAY, true, true, false))
+        assertFalse(RuleEngine.holidaySlotValid(RuleType.LEGAL_WORKDAY, true, false, true))
+        assertTrue(RuleEngine.holidaySlotValid(RuleType.LEGAL_WORKDAY, true, true, false))
+        // Without data (next-year notices unpublished), weekends off / weekdays on.
+        assertTrue(RuleEngine.holidaySlotValid(RuleType.LEGAL_HOLIDAY, false, false, true))
+        assertFalse(RuleEngine.holidaySlotValid(RuleType.LEGAL_HOLIDAY, false, false, false))
+        assertTrue(RuleEngine.holidaySlotValid(RuleType.LEGAL_WORKDAY, false, false, true))
+        assertFalse(RuleEngine.holidaySlotValid(RuleType.LEGAL_WORKDAY, false, false, false))
         // Non-holiday rules unaffected.
-        assertTrue(RuleEngine.holidaySlotValid(RuleType.DAILY, false, false))
+        assertTrue(RuleEngine.holidaySlotValid(RuleType.DAILY, false, false, false))
     }
 
     @Test
