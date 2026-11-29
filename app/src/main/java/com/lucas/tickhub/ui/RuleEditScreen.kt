@@ -1,6 +1,8 @@
 package com.lucas.tickhub.ui
 
+import android.widget.Toast
 import com.lucas.tickhub.util.t
+import com.lucas.tickhub.util.tFormat
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -59,8 +61,8 @@ fun RuleEditScreen(
     var type by remember { mutableStateOf(existing?.type ?: RuleType.DAILY) }
     var timeSlots by remember {
         mutableStateOf(
-            existing?.timeSlots?.ifEmpty { listOf("%02d:%02d".format(existing.hour, existing.minute)) }
-                ?: listOf("08:00")
+            (existing?.timeSlots?.ifEmpty { listOf("%02d:%02d".format(existing.hour, existing.minute)) }
+                ?: listOf("08:00")).distinct().sorted() // 历史重复/乱序数据统一归一化
         )
     }
     var onceDate by remember { mutableStateOf(existing?.onceDate ?: RuleEngine.formatDate(LocalDate.now().plusDays(1))) }
@@ -68,7 +70,11 @@ fun RuleEditScreen(
     var interval by remember { mutableStateOf(existing?.intervalDays ?: 7) }
     var startDate by remember { mutableStateOf(existing?.startDate ?: RuleEngine.formatDate(LocalDate.now())) }
     var driftMinutes by remember { mutableStateOf(existing?.driftMinutes ?: 0) }
-    var error by remember { mutableStateOf<String?>(null) }
+    var errorKey by remember { mutableStateOf<String?>(null) }
+    var errorArgs by remember { mutableStateOf<List<String>>(emptyList()) }
+    // 任何输入变更都清掉上一次的校验错误，避免提示与当前内容不符
+    fun clearError() { errorKey = null; errorArgs = emptyList() }
+    val retryClearedHint = t("工作流集合已变更，重试状态已清除")
 
     var editingSlotIndex by remember { mutableStateOf<Int?>(null) }
     var showInterval by remember { mutableStateOf(false) }
@@ -86,7 +92,8 @@ fun RuleEditScreen(
     var expandedRepo by remember {
         mutableStateOf<Long?>(if (existing != null) editRepoId else null)
     }
-    fun repoLabel(id: Long) = (repoNames[id] ?: "${com.lucas.tickhub.util.L10n.tNow("仓库 ")}$id").split("/").lastOrNull() ?: "${com.lucas.tickhub.util.L10n.tNow("仓库 ")}$id"
+    @Composable
+    fun repoLabel(id: Long) = (repoNames[id] ?: "${t("仓库 ")}$id").split("/").lastOrNull() ?: "${t("仓库 ")}$id"
 
     Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp).padding(top = 40.dp, bottom = 120.dp)) {
         Text(if (existing == null) t("新建触发规则") else t("编辑触发规则"), style = MaterialTheme.typography.titleLarge)
@@ -99,6 +106,7 @@ fun RuleEditScreen(
         }
         grouped.forEach { (repoId, wfs) ->
             TextButton(onClick = {
+                clearError()
                 expandedRepo = if (expandedRepo == repoId) null else repoId
                 Haptics.tick(context)
             }) {
@@ -111,6 +119,7 @@ fun RuleEditScreen(
                             FilterChip(
                                 selected = selectedIds.contains(wf.id),
                                 onClick = {
+                                    clearError()
                                     selectedIds = if (selectedIds.contains(wf.id)) selectedIds - wf.id else selectedIds + wf.id
                                     Haptics.tick(context)
                                 },
@@ -130,18 +139,26 @@ fun RuleEditScreen(
         timeSlots.forEachIndexed { idx, slot ->
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 2.dp)) {
                 Text(t("时间") + " ${idx + 1}: $slot", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-                TextButton(onClick = { editingSlotIndex = idx; Haptics.tick(context) }) { Text(t("修改")) }
+                TextButton(onClick = { clearError(); editingSlotIndex = idx; Haptics.tick(context) }) { Text(t("修改")) }
                 if (timeSlots.size > 1) {
-                    TextButton(onClick = { Haptics.tick(context); timeSlots = timeSlots.filterIndexed { i, _ -> i != idx } }) { Text(t("移除")) }
+                    TextButton(onClick = {
+                        clearError()
+                        Haptics.tick(context)
+                        timeSlots = timeSlots.filterIndexed { i, _ -> i != idx }.distinct().sorted()
+                    }) { Text(t("移除")) }
                 }
             }
         }
+        // 23 点后不再回绕成 00:00：最后一个时段已到 23 点时禁用新增。
+        val canAddSlot = (timeSlots.map { parseHour(it) }.maxOrNull() ?: -1) < 23
         TextButton(onClick = {
-            val last = timeSlots.lastOrNull() ?: "08:00"
-            val h = (last.split(":").getOrNull(0)?.toIntOrNull() ?: 8) + 1
-            timeSlots = timeSlots + "${(h % 24).toString().padStart(2, '0')}:00"
+            clearError()
+            val nextHour = (timeSlots.map { parseHour(it) }.maxOrNull() ?: -1) + 1
+            if (nextHour in 0..23) {
+                timeSlots = (timeSlots + "${nextHour.toString().padStart(2, '0')}:00").distinct().sorted()
+            }
             Haptics.tick(context)
-        }) { Text(t("＋ 添加时间段")) }
+        }, enabled = canAddSlot) { Text(t("＋ 添加时间段")) }
         Spacer(Modifier.height(16.dp))
 
         Text(t("③ 重复周期"), style = MaterialTheme.typography.titleSmall)
@@ -152,7 +169,7 @@ fun RuleEditScreen(
             RuleType.entries.filter { it != RuleType.WEEKDAYS }.forEach { tp ->
                 FilterChip(
                     selected = type == tp,
-                    onClick = { type = tp; Haptics.tick(context) },
+                    onClick = { clearError(); type = tp; Haptics.tick(context) },
                     label = { Text(t(TYPE_LABELS[tp] ?: tp.name), maxLines = 1) }
                 )
             }
@@ -163,7 +180,7 @@ fun RuleEditScreen(
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         when (type) {
-            RuleType.ONCE -> TextButton(onClick = { Haptics.tick(context); dateTarget = "once"; showDate = true }) { Text(t("日期：") + "$onceDate  " + t("修改")) }
+            RuleType.ONCE -> TextButton(onClick = { clearError(); Haptics.tick(context); dateTarget = "once"; showDate = true }) { Text(t("日期：") + "$onceDate  " + t("修改")) }
             RuleType.WEEKLY -> {
                 Text(t("选择星期（可多选）"), style = MaterialTheme.typography.labelLarge)
                 Row(modifier = Modifier.fillMaxWidth()) {
@@ -171,6 +188,7 @@ fun RuleEditScreen(
                         FilterChip(
                             selected = selectedDays.contains(d),
                             onClick = {
+                                clearError()
                                 selectedDays = if (selectedDays.contains(d)) selectedDays - d else selectedDays + d
                                 Haptics.tick(context)
                             },
@@ -181,8 +199,8 @@ fun RuleEditScreen(
                 }
             }
             RuleType.EVERY_N_DAYS -> {
-                TextButton(onClick = { Haptics.tick(context); showInterval = true }) { Text(t("每隔 ") + "$interval" + t(" 天（1=每天）") + "  " + t("修改")) }
-                TextButton(onClick = { Haptics.tick(context); dateTarget = "start"; showDate = true }) { Text(t("起始日期：") + "$startDate  " + t("修改")) }
+                TextButton(onClick = { clearError(); Haptics.tick(context); showInterval = true }) { Text(t("每隔 ") + "$interval" + t(" 天（1=每天）") + "  " + t("修改")) }
+                TextButton(onClick = { clearError(); Haptics.tick(context); dateTarget = "start"; showDate = true }) { Text(t("起始日期：") + "$startDate  " + t("修改")) }
             }
             else -> Unit
         }
@@ -194,34 +212,48 @@ fun RuleEditScreen(
             listOf(0, 10, 30, 60).forEach { d ->
                 FilterChip(
                     selected = driftMinutes == d,
-                    onClick = { driftMinutes = d; Haptics.tick(context) },
+                    onClick = { clearError(); driftMinutes = d; Haptics.tick(context) },
                     label = { Text(if (d == 0) t("不漂移") else "$d" + t("分"), maxLines = 1) }
                 )
             }
         }
         Spacer(Modifier.height(24.dp))
 
-        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        errorKey?.let { key -> Text(tFormat(key, errorArgs), color = MaterialTheme.colorScheme.error) }
         Row(modifier = Modifier.fillMaxWidth()) {
             Button(onClick = {
                 Haptics.tick(context)
+                clearError()
                 when {
-                    selectedIds.isEmpty() -> error = com.lucas.tickhub.util.L10n.tNow("请至少勾选一个工作流")
-                    type == RuleType.WEEKLY && selectedDays.isEmpty() -> error = com.lucas.tickhub.util.L10n.tNow("请至少选择一个星期")
+                    selectedIds.isEmpty() -> errorKey = "请至少勾选一个工作流"
+                    type == RuleType.WEEKLY && selectedDays.isEmpty() -> errorKey = "请至少选择一个星期"
                     // Reject past dates AND today-with-all-slots-elapsed: the latter
                     // would be saved ENABLED with no alarm and never fire (zombie).
-                    type == RuleType.ONCE && !com.lucas.tickhub.domain.RuleEngine.onceDateValid(
+                    type == RuleType.ONCE && !RuleEngine.onceDateValid(
                         onceDate, timeSlots, java.time.LocalDateTime.now()
-                    ) -> error = com.lucas.tickhub.util.L10n.tNow("一次性规则的日期或时间已过，请选择未来的时间")
+                    ) -> errorKey = "一次性规则的日期或时间已过，请选择未来的时间"
                     else -> {
                         val chosen = workflows.filter { selectedIds.contains(it.id) }
                         // visibleWorkflows 可能为空但 selectedIds 非空（旧规则 / 工作流已被取消纳管）：
                         // 此时 chosen 为空，必须给出明确错误，不能静默关闭。
                         if (chosen.isEmpty()) {
-                            error = com.lucas.tickhub.util.L10n.tNow("所选工作流不可用，请返回仓库页重新勾选")
+                            errorKey = "所选工作流不可用，请返回仓库页重新勾选"
                         } else {
+                            val originalIds = existing?.resolvedWorkflowIds()?.toSet() ?: emptySet()
                             // split by repo: one rule per repo, each with its own workflows
-                            val rules = chosen.groupBy { it.repoId }.map { (repoId, wfs) ->
+                            val grouped = chosen.groupBy { it.repoId }
+                            val workflowSetChanged = existing != null &&
+                                grouped.values.any { wfs -> wfs.map { it.id }.toSet() != originalIds }
+                            val rules = grouped.map { (repoId, wfs) ->
+                                // 工作流集合变了，旧的失败工作流清单/重试时刻不再适用；
+                                // 没变则原样保留，避免改个名称就把重试状态清掉。
+                                val retryChanged = existing != null &&
+                                    wfs.map { it.id }.toSet() != originalIds
+                                // ONCE 规则改到未来日期后重新启用，否则 COMPLETED 永远不会再触发。
+                                val status = if (type == RuleType.ONCE &&
+                                    existing?.status == RuleStatus.COMPLETED &&
+                                    RuleEngine.parseDate(onceDate)?.isAfter(LocalDate.now()) == true
+                                ) RuleStatus.ENABLED else existing?.status ?: RuleStatus.ENABLED
                                 Rule(
                                     id = UUID.randomUUID().toString(),
                                     workflowId = wfs.first().id,
@@ -241,9 +273,15 @@ fun RuleEditScreen(
                                     driftMinutes = driftMinutes,
                                     // Editing a DISABLED/COMPLETED rule must not
                                     // silently re-enable it and arm an alarm.
-                                    status = existing?.status ?: RuleStatus.ENABLED,
-                                    createdAt = existing?.createdAt ?: System.currentTimeMillis()
+                                    status = status,
+                                    createdAt = existing?.createdAt ?: System.currentTimeMillis(),
+                                    retryAt = if (retryChanged) null else existing?.retryAt,
+                                    retryPlannedAt = if (retryChanged) null else existing?.retryPlannedAt,
+                                    retryFailedWfIds = if (retryChanged) emptyList() else existing?.retryFailedWfIds ?: emptyList()
                                 )
+                            }
+                            if (workflowSetChanged) {
+                                Toast.makeText(context, retryClearedHint, Toast.LENGTH_SHORT).show()
                             }
                             onSave(rules)
                         }
@@ -259,15 +297,17 @@ fun RuleEditScreen(
         TimePickerDialog(
             initial = timeSlots[idx],
             onConfirm = { v ->
-                timeSlots = timeSlots.mapIndexed { i, s -> if (i == idx) v else s }
+                clearError()
+                timeSlots = timeSlots.mapIndexed { i, s -> if (i == idx) v else s }.distinct().sorted()
                 editingSlotIndex = null
             },
             onDismiss = { editingSlotIndex = null }
         )
     }
-    if (showInterval) IntervalDialog(interval, { interval = it; showInterval = false }, { showInterval = false })
+    if (showInterval) IntervalDialog(interval, { clearError(); interval = it; showInterval = false }, { showInterval = false })
     if (showDate) {
         DatePickerDialog(if (dateTarget == "once") onceDate else startDate, { v ->
+            clearError()
             if (dateTarget == "once") onceDate = v else startDate = v
             showDate = false
         }, { showDate = false })

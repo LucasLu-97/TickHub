@@ -20,6 +20,15 @@ object DispatchPolicy {
     fun retryIsMakeup(isRetry: Boolean, plannedAt: Long, now: Long): Boolean =
         isRetry && plannedAt < now - 60_000L
 
+    /**
+     * POST 响应丢失探测的时间窗判定（纯函数，便于 JVM 单测）。
+     * run 的创建时间必须不早于本次 POST 起点前 10 秒、且不晚于当前时间后 120 秒，
+     * 才算本次尝试真正创建的 run（容忍时钟偏差，又不吞掉更早的旧 run）。
+     * 闭区间：两个边界值都算命中。
+     */
+    fun runCreatedInWindow(createdAt: Long, attemptStart: Long, now: Long): Boolean =
+        createdAt >= attemptStart - 10_000L && createdAt <= now + 120_000L
+
     data class RunVerdict(val success: Boolean, val cancelled: Boolean)
 
     /**

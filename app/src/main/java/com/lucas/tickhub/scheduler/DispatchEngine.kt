@@ -270,16 +270,10 @@ class DispatchEngine(
                                         val t = runCatching {
                                             java.time.Instant.parse(run.createdAt).toEpochMilli()
                                         }.getOrNull() ?: 0L
-                                        // 120 秒窗口以 attemptStart（POST 起点）为锚点，
-                                        // 而不是 now；并收紧到 POST 前后极小偏差内：
-                                        // 只有本次 POST 附近创建的 run 才算成功，
-                                        // 上一次触发/其它槽留下的旧 run 一律不算。
-                                        val withinWindow = t >= attemptStart - 120_000L &&
-                                            t <= System.currentTimeMillis() + 120_000L
-                                        // 容忍服务端/设备时钟偏差，但不接受明显早于本次
-                                        // POST 的 run（原先 120s 窗口太宽，会吞掉真实错误）。
-                                        val nearThisPost = t >= attemptStart - 10_000L
-                                        withinWindow && nearThisPost
+                                        // 时间窗判定抽成 DispatchPolicy 纯函数：
+                                        // 以 attemptStart（POST 起点）为锚点，只有本次
+                                        // POST 附近创建的 run 才算成功，旧 run 一律不算。
+                                        DispatchPolicy.runCreatedInWindow(t, attemptStart, System.currentTimeMillis())
                                     }
                                     if (alreadyFired) {
                                         AppLogger.w("Engine", "dispatch wfId=$wfId response lost but run exists -> treat as SUCCESS, no retry")
@@ -589,10 +583,14 @@ class DispatchEngine(
                 preserveState = true, lastFiredAt = rule.lastFiredAt
             )
         } else {
-            // rule.retryFailedWfIds 只是槽快照，异常可能发生在并发提交之后，
-            // 用它重试会漏掉本该失败的其它工作流。异常路径不掌握本次实际
-            // 失败子集，传空列表让策略回退到该槽完整的工作流集合。
-            buildRetryTransition(rule, plannedAt, emptyList())
+            // 若异常正是已持久化重试的同一槽，且已保存失败子集，沿用该子集，
+            // 避免传空让 retryWorkflowSubset 回退全量、重复 dispatch 已成功的工作流。
+            // 否则（新槽 / 无子集）传当前规则的全部 workflowIds，让本槽重试完整集合。
+            val subset = if (rule.retryPlannedAt == plannedAt && rule.retryFailedWfIds.isNotEmpty())
+                rule.retryFailedWfIds
+            else
+                rule.resolvedWorkflowIds()
+            buildRetryTransition(rule, plannedAt, subset)
         }
         val updated = repository.commitDispatchOutcome(log, false, ruleId, transition)
         updated?.let { postCommitSchedule(it, transition) }

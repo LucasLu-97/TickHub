@@ -8,9 +8,13 @@ import android.os.Build
 import com.lucas.tickhub.data.Rule
 import com.lucas.tickhub.data.RuleStatus
 import com.lucas.tickhub.util.AppLogger
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
+import java.time.Instant
+import java.time.LocalDateTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+
+/** 线程安全的日期格式化器（旧的日期格式化器非线程安全，不可做全局共享实例）。 */
+private val ALARM_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
 
 /**
  * Registers precise alarms via AlarmManager.setExactAndAllowWhileIdle.
@@ -41,8 +45,11 @@ class AlarmScheduler(private val context: Context) {
 
     private fun scheduleAt(ruleId: String, workflowName: String, triggerAt: Long, plannedAt: Long, isRetry: Boolean) {
         if (triggerAt <= System.currentTimeMillis()) return
-        val pi = pendingIntentFor(ruleId, plannedAt, isRetry)
-        val timeStr = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(Date(triggerAt))
+        // effectiveAt 即实际唤醒时间：写进 PendingIntent，Receiver 据此判断
+        // 是否真的迟到，避免漂移槽用 base plannedAt 算 lag 被误判为补跑。
+        val pi = pendingIntentFor(ruleId, plannedAt, isRetry, triggerAt)
+        val timeStr = LocalDateTime.ofInstant(Instant.ofEpochMilli(triggerAt), ZoneId.systemDefault())
+            .format(ALARM_TIME_FORMATTER)
         val canExact = canScheduleExactAlarms()
         val result = runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && canExact) {
@@ -76,12 +83,16 @@ class AlarmScheduler(private val context: Context) {
         } else true
     }
 
-    private fun pendingIntentFor(ruleId: String, plannedAt: Long, isRetry: Boolean = false): PendingIntent {
+    private fun pendingIntentFor(
+        ruleId: String, plannedAt: Long, isRetry: Boolean = false, effectiveAt: Long = 0L
+    ): PendingIntent {
         val intent = Intent(context, DispatchReceiver::class.java).apply {
             action = ACTION_DISPATCH
             putExtra(EXTRA_RULE_ID, ruleId)
             putExtra(DispatchReceiver.KEY_PLANNED_AT, plannedAt)
             putExtra(DispatchReceiver.KEY_IS_RETRY, isRetry)
+            // 实际触发时间；cancel 用默认值 0 不影响 PendingIntent 匹配（extras 不参与身份）。
+            putExtra(DispatchReceiver.KEY_EFFECTIVE_AT, effectiveAt)
         }
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0

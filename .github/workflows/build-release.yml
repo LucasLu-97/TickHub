@@ -43,8 +43,16 @@ jobs:
         id: version
         run: |
           set -euo pipefail
+          # 以事件类型判定 dev：任何 workflow_dispatch 手动触发都走 debug 签名，
+          # 即使触发时指定了 tag ref，也不能冒充正式构建或创建 Release。
           IS_DEV=false
-          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
+            # Manual dev builds are debug-signed and keep a low versionCode so
+            # they never block future stable upgrades. The dev marker also
+            # appears in versionName / artifact name and in the Gradle log.
+            IS_DEV=true
+            VERSION_NAME="0.0.1-dev-${GITHUB_RUN_NUMBER}"
+          elif [ "${GITHUB_REF_TYPE}" = "tag" ]; then
             TAG="${GITHUB_REF_NAME}"
             # Strict allow-list: never interpolate an unvalidated tag into shell.
             if ! printf '%s' "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-beta[0-9]*)?$'; then
@@ -52,11 +60,7 @@ jobs:
             fi
             VERSION_NAME="${TAG#v}"
           else
-            # Manual dev builds are debug-signed and keep a low versionCode so
-            # they never block future stable upgrades. The dev marker also
-            # appears in versionName / artifact name and in the Gradle log.
-            IS_DEV=true
-            VERSION_NAME="0.0.1-dev-${GITHUB_RUN_NUMBER}"
+            echo "Unexpected event/ref: ${GITHUB_EVENT_NAME}/${GITHUB_REF_TYPE}"; exit 1
           fi
           # Semantic versionCode: MAJOR*1e6 + MINOR*1e4 + PATCH*100 + (0..99).
           # Stable adds 100 so every beta < stable and beta1 < beta2 < ... < beta99.
@@ -66,10 +70,6 @@ jobs:
           MAJOR=${MAJOR:-0}; MINOR=${MINOR:-0}; PATCH=${PATCH:-0}
           # 强制按十进制解析，避免 08/09 被当成八进制导致算术错误。
           MAJOR=$((10#$MAJOR)); MINOR=$((10#$MINOR)); PATCH=$((10#$PATCH))
-          # MAJOR 超过 2147 时 versionCode 会超出 Int32 上限（AGP 要求 Int）。
-          if [ "$MAJOR" -gt 2147 ]; then
-            echo "MAJOR > 2147 overflows Int32 versionCode: $MAJOR"; exit 1
-          fi
           if [ "$MINOR" -ge 100 ] || [ "$PATCH" -ge 100 ]; then
             echo "MINOR/PATCH must be < 100 for semantic versionCode"; exit 1
           fi
@@ -86,6 +86,11 @@ jobs:
               ;;
             *) IS_BETA=false; VERSION_CODE=$((VERSION_CODE + 100)) ;;
           esac
+          # AGP 要求 versionCode 为 Int：算出最终值后统一校验 Int32 上限，
+          # 不再只用 MAJOR > 2147 的粗略上界（beta 增量等也会推高结果）。
+          if [ "$VERSION_CODE" -gt 2147483647 ]; then
+            echo "versionCode overflows Int32: $VERSION_CODE"; exit 1
+          fi
           echo "name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
           echo "code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
           echo "is_beta=${IS_BETA}" >> "$GITHUB_OUTPUT"
@@ -179,7 +184,8 @@ jobs:
           fi
 
       - name: Prepare release notes
-        if: startsWith(github.ref, 'refs/tags/')
+        # 仅 tag push 创建 Release；手动触发即使指定 tag ref 也不能发版。
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
         env:
           VERSION_NAME: ${{ steps.version.outputs.name }}
         run: |
@@ -198,7 +204,8 @@ jobs:
           printf '%s\n' "$CHANGELOG_SECTION" > RELEASE_BODY.md
 
       - name: Create/Update GitHub Release
-        if: startsWith(github.ref, 'refs/tags/')
+        # 仅 tag push 创建 Release；手动触发即使指定 tag ref 也不能发版。
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           files: TickHub-v${{ steps.version.outputs.name }}.apk

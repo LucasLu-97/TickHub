@@ -52,14 +52,19 @@ object HolidayCalendar {
     data class RefreshResult(val ok: Boolean, val years: List<Int>)
 
     /**
-     * Fetch current + next year holiday data. Next-year notices are usually
-     * published by early December, so we attempt both but tolerate failure.
-     * A year is fetched at most once (persisted in fetched-years) unless forced.
-     * Years are merged by year key, so no conflicts between adjacent years.
+     * Fetch current + next year holiday data (in December also year+2). Next-year
+     * notices are usually published by early December, so we attempt them but
+     * tolerate failure. A year is fetched at most once (persisted in fetched-years)
+     * unless forced. Years are merged by year key, so no adjacent conflicts.
      */
     suspend fun refresh(context: Context, force: Boolean = false): RefreshResult {
-        val nowYear = LocalDate.now().year
-        val targets = listOf(nowYear, nowYear + 1)
+        val today = LocalDate.now()
+        val nowYear = today.year
+        // 12 月多试 year+2：computeNextFire 的 400 天扫描在年末能走到 year+2，
+        // 加载窗口是 year-1..year+2，这里对齐；拉取失败照旧 tolerated。
+        val targets = if (today.monthValue == 12) {
+            listOf(nowYear, nowYear + 1, nowYear + 2)
+        } else listOf(nowYear, nowYear + 1)
         val prefs = context.holidayDataStore.data.first()
         val fetched = (prefs[KEY_HOLIDAY_FETCHED_FOR] ?: "").split(",").map { it.trim() }.filter { it.isNotBlank() }.toSet()
         val all = readAll(context)

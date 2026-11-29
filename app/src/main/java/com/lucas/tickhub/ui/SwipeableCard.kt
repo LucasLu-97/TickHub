@@ -148,9 +148,12 @@ fun SwipeableCard(
                     detectTapGestures(
                         onTap = {
                             if (revealed || selectRevealed) {
+                                // 仅右滑选中态收起时才撤销多选；左滑删除态收起只动画收起，
+                                // 避免三个列表页被误带入多选模式。
+                                val collapseSelection = selectRevealed
                                 revealed = false
                                 selectRevealed = false
-                                onSelect?.invoke(false)
+                                if (collapseSelection) onSelect?.invoke(false)
                                 scope.launch { offsetX.animateTo(0f, spring(dampingRatio = 0.78f, stiffness = 420f)) }
                             } else {
                                 onClick?.invoke()

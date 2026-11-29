@@ -7,6 +7,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.widget.Toast
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -89,10 +90,14 @@ fun LoginScreen(state: LoginUiState, vm: AuthViewModel, configured: Boolean) {
                 Column(modifier = Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(t("在浏览器输入此设备码"), style = MaterialTheme.typography.titleMedium)
                     Spacer(Modifier.height(12.dp))
+                    // 大字体下设备码可能超出屏宽：允许横向滚动，不再换行把码拆散
                     Text(
                         code,
                         style = MaterialTheme.typography.headlineMedium.copy(fontFamily = FontFamily.Monospace),
-                        color = MaterialTheme.colorScheme.primary
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.horizontalScroll(rememberScrollState())
                     )
                     Spacer(Modifier.height(12.dp))
                     OutlinedButton(onClick = {
@@ -145,7 +150,11 @@ fun LoginScreen(state: LoginUiState, vm: AuthViewModel, configured: Boolean) {
                 }
             }
             Spacer(Modifier.height(12.dp))
-            OutlinedButton(onClick = { vm.startDeviceFlow() }) { Text(t("重新获取设备码")) }
+            // 设备码态（非终态）才提供取消/换码；与错误终态、初始入口保持互斥
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { vm.startDeviceFlow() }, modifier = Modifier.weight(1f)) { Text(t("重新获取设备码")) }
+                OutlinedButton(onClick = { vm.cancelDeviceFlow() }, modifier = Modifier.weight(1f)) { Text(t("取消")) }
+            }
         } else {
             Button(onClick = { vm.startDeviceFlow() }, enabled = !state.loading) {
                 if (state.loading) {

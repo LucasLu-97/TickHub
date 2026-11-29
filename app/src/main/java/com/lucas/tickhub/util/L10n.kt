@@ -108,6 +108,8 @@ object L10n {
         " 个工作流 / " to " workflows / ",
         " 个仓库（下拉可刷新头像与纳管项）" to " repos (pull down to refresh)",
         "登录成功：{0}" to "Signed in as {0}",
+        // AuthViewModel 的降级提示单独使用此 key（不走上面的整句模板）
+        "安全存储不可用，重启后需重新登录" to "Secure storage unavailable — sign in again after restart",
         "登录成功：{0}（安全存储不可用，重启后需重新登录）" to "Signed in as {0} (secure storage unavailable — sign in again after restart)",
         "扫描完成" to "Scan complete",
         "调试日志" to "Debug log",
@@ -131,6 +133,7 @@ object L10n {
         // ---- rules ----
         "触发规则" to "Trigger rules",
         "请先在「仓库」页勾选要纳管的工作流，再来创建规则。" to "Select workflows on Repos tab first.",
+        "还没有规则，点击右上角 ＋ 新建规则。" to "No rules yet. Tap + to create one.",
         "单次" to "Once", "每天" to "Daily", "每周" to "Weekly",
         "法定工作日" to "Weekdays", "法定节假日" to "Holidays",
         "每隔X天" to "Every N days", "下次：" to "Next: ",
@@ -225,6 +228,8 @@ object L10n {
         "、" to ", ", "年" to "",
         "中国法定节假日" to "China holidays",
         "仅中国用户需要：开启后拉取节假日数据，支持「法定工作日/节假日」周期。非中国地区不支持此周期。" to "For China only: downloads holiday data to enable workday/holiday schedules. Not supported in other regions.",
+        "关闭会停用法定节假日规则" to "Turning this off disables statutory holiday rules",
+        "浅色" to "Light", "深色" to "Dark", "跟随系统" to "System",
         "仓库 " to "Repo ", "工作流 " to "Workflow ", " 工作流" to " workflows", "将立即触发「" to "This will trigger \"",
         "法定工作日/节假日仅中国用户可用：请先在设置开启「中国法定节假日」。非中国地区不支持此周期。" to "Workday/holiday schedules are China-only. Enable China holidays in Settings first. Not available in other regions.",
         "节假日数据未就绪，请在设置开启「中国法定节假日」" to "Holiday data unavailable — enable China holidays in Settings",
@@ -238,6 +243,7 @@ object L10n {
         "退出登录会清除本地规则、触发历史与调试日志，且不可恢复。确定继续？" to "Signing out clears local rules, trigger history and debug logs. This cannot be undone. Continue?",
         "确认退出" to "Sign out",
         "所选工作流不可用，请返回仓库页重新勾选" to "Selected workflows are unavailable. Please reselect on the Repos tab.",
+        "工作流集合已变更，重试状态已清除" to "Workflow set changed; retry state cleared",
         "未找到浏览器，请手动访问 github.com/login/device" to "No browser found. Please visit github.com/login/device manually.",
         "授权地址：" to "Authorization URL: ",
         "重要提醒" to "Important alerts",

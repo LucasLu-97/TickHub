@@ -137,6 +137,21 @@ class DispatchPolicyTest {
     }
 
     @Test
+    fun `run created window - only runs near this POST count as success`() {
+        val attemptStart = now
+        // attemptStart-10s 之前：明显早于本次 POST 的旧 run，不算。
+        assertFalse(DispatchPolicy.runCreatedInWindow(attemptStart - 10_001L, attemptStart, now))
+        // 闭区间下界：正好 attemptStart-10s 算命中。
+        assertTrue(DispatchPolicy.runCreatedInWindow(attemptStart - 10_000L, attemptStart, now))
+        // 本次 POST 附近与窗口内都算。
+        assertTrue(DispatchPolicy.runCreatedInWindow(attemptStart + 1_000L, attemptStart, now))
+        // 闭区间上界：正好 now+120s 算命中。
+        assertTrue(DispatchPolicy.runCreatedInWindow(now + 120_000L, attemptStart, now))
+        // now+120s 之后：时钟偏差过大，不算。
+        assertFalse(DispatchPolicy.runCreatedInWindow(now + 120_001L, attemptStart, now))
+    }
+
+    @Test
     fun `retry of overdue slot stays makeup to continue catch-up chain`() {
         val now = 1_700_000_000_000L
         // Retry for a slot 3 days overdue: must stay makeup so success advances

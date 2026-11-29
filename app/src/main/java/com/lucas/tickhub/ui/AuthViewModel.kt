@@ -82,9 +82,17 @@ class AuthViewModel(app: Application) : AndroidViewModel(app) {
                             // M7: don't overwrite the stored username with a placeholder
                             // when /user fails (transient network/rate-limit).
                             val loginName = if (userResult is ApiResult.Success) {
-                                userResult.data.login.also { name ->
-                                    c.repository.saveUser(name, userResult.data.avatarUrl)
+                                val name = userResult.data.login
+                                // 401 隐式登出只清了 token，仓库/规则/日志仍留在磁盘上。
+                                // 换账号登录时必须先清掉旧账号数据，否则会继承旧账号的
+                                // 仓库与规则；同账号重连（用户名相同）则不清，保留数据。
+                                val oldUser = c.repository.loggedInUserOnce()
+                                if (!oldUser.isNullOrBlank() && oldUser != name) {
+                                    AppLogger.i("Auth", "account switched $oldUser -> $name, clearing old user data")
+                                    c.repository.clearAllUserData()
                                 }
+                                c.repository.saveUser(name, userResult.data.avatarUrl)
+                                name
                             } else {
                                 val placeholder = com.lucas.tickhub.util.L10n.tNow("GitHub 用户")
                                 // Seed a display name only if none was ever stored;
@@ -156,6 +164,13 @@ class AuthViewModel(app: Application) : AndroidViewModel(app) {
                 errorArgs = emptyList()
             )
         }
+    }
+
+    /** 用户主动取消设备码登录：停掉轮询并复位登录态，避免旧轮询继续写状态。 */
+    fun cancelDeviceFlow() {
+        pollJob?.cancel()
+        pollJob = null
+        c.setLogin(LoginUiState())
     }
 
     fun logout() = c.logout()

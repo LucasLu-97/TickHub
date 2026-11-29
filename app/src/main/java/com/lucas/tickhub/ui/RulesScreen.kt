@@ -71,8 +71,9 @@ fun RulesScreen(vm: RuleViewModel) {
     fun groupKeyOf(rule: com.lucas.tickhub.data.Rule): String =
         if (rule.repoId != 0L) "id:${rule.repoId}" else "name:${rule.repoFullName}"
 
+    @Composable
     fun groupNameOf(rule: com.lucas.tickhub.data.Rule): String =
-        rule.repoFullName.split("/").lastOrNull().takeUnless { it.isNullOrBlank() } ?: com.lucas.tickhub.util.L10n.tNow("未分类")
+        rule.repoFullName.split("/").lastOrNull().takeUnless { it.isNullOrBlank() } ?: t("未分类")
 
     val repoKeyOrder = vm.applyOrder(snapshot.repos, savedRepoOrder) { it.id.toString() }
         .map { "id:${it.id}" }
@@ -169,6 +170,10 @@ fun RulesScreen(vm: RuleViewModel) {
         if (selectedWorkflows.isEmpty()) {
             Spacer(Modifier.height(16.dp))
             Text(t("请先在「仓库」页勾选要纳管的工作流，再来创建规则。"), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        } else if (rules.isEmpty()) {
+            // 已勾选工作流但还没有规则时给出明确空态，避免页面看起来坏了
+            Spacer(Modifier.height(16.dp))
+            Text(t("还没有规则，点击右上角 ＋ 新建规则。"), color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Spacer(Modifier.height(12.dp))
 

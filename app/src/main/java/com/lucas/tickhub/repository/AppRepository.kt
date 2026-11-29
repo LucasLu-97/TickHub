@@ -10,6 +10,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.lucas.tickhub.data.RepoItem
 import com.lucas.tickhub.data.Rule
 import com.lucas.tickhub.data.RuleStatus
+import com.lucas.tickhub.data.RuleType
 import com.lucas.tickhub.data.ScanSnapshot
 import com.lucas.tickhub.data.TriggerLog
 import com.lucas.tickhub.data.WorkflowItem
@@ -75,6 +76,9 @@ class AppRepository(private val context: Context, private val api: GitHubApi) {
     }
 
     val loggedInUser: Flow<String?> = context.dataStore.data.map { it[tokenUserKey] }
+
+    /** 一次性读取当前登录用户名：换账号登录时用来判断旧数据是否属于另一个账号。 */
+    suspend fun loggedInUserOnce(): String? = loggedInUser.first()
 
     val rules: Flow<List<Rule>> = context.dataStore.data.map { prefs ->
         val raw = prefs[rulesKey]
@@ -184,10 +188,12 @@ class AppRepository(private val context: Context, private val api: GitHubApi) {
      * actually a matching holiday/workday. Other rule types are always valid.
      */
     suspend fun isHolidaySlotValid(rule: Rule, atEpoch: Long): Boolean {
+        // 非 LEGAL_* 规则没有假日语义，直接放行，避免无谓读取假日 DataStore。
+        if (rule.type != RuleType.LEGAL_HOLIDAY && rule.type != RuleType.LEGAL_WORKDAY) return true
         val date = java.time.Instant.ofEpochMilli(atEpoch)
             .atZone(java.time.ZoneId.systemDefault()).toLocalDate()
         val data = HolidayCalendar.load(context, date.year)
-        val matches = if (rule.type == com.lucas.tickhub.data.RuleType.LEGAL_HOLIDAY) {
+        val matches = if (rule.type == RuleType.LEGAL_HOLIDAY) {
             HolidayCalendar.isLegalHoliday(data, date)
         } else {
             HolidayCalendar.isLegalWorkday(data, date)
@@ -270,9 +276,10 @@ class AppRepository(private val context: Context, private val api: GitHubApi) {
             val allIds = rule.resolvedWorkflowIds()
             val keptIds = allIds.filter { it in survivingIds }
             if (keptIds.isEmpty()) return@mapNotNull null
-            val nameById = allIds.zip(rule.workflowNames).toMap()
-            val keptNames = keptIds.mapIndexed { idx, id ->
-                nameById[id] ?: rule.workflowNames.getOrNull(idx) ?: rule.workflowName
+            // 名字必须按 id 在原始列表中的位置取；用 keptIds 的下标会在删掉前面的
+            // workflow 后把后面的名字错配到保留项上。
+            val keptNames = keptIds.map { id ->
+                rule.workflowNames.getOrNull(allIds.indexOf(id)) ?: rule.workflowName
             }
             rule.copy(
                 workflowId = 0L, // legacy single-id field no longer trusted
@@ -281,6 +288,21 @@ class AppRepository(private val context: Context, private val api: GitHubApi) {
                 workflowNames = keptNames
             )
         }
+
+    /** 仓库改名后 GitHub id 不变但 full_name 变了：按 repoId 把规则里的
+     *  repoFullName 同步到最新值，否则规则会一直 dispatch 到旧路径。 */
+    private fun syncRuleRepoNames(rules: List<Rule>, repos: List<RepoItem>): List<Rule> {
+        val fullNameById = repos.associateBy { it.id }.mapValues { it.value.fullName }
+        return rules.map { rule ->
+            val fresh = fullNameById[rule.repoId]
+            if (!fresh.isNullOrBlank() && fresh != rule.repoFullName) {
+                com.lucas.tickhub.util.AppLogger.i(
+                    "Repo", "rule ${rule.id.take(8)} repo ${rule.repoId} renamed: ${rule.repoFullName} -> $fresh"
+                )
+                rule.copy(repoFullName = fresh)
+            } else rule
+        }
+    }
 
     /** Add a log. [tracking] is set atomically at insert time so a crash between
      *  addLog and the tracker Worker keep a log tracked from the very first poll. */
@@ -565,10 +587,10 @@ class AppRepository(private val context: Context, private val api: GitHubApi) {
             val workflows = current.workflows.map {
                 if (it.id == workflowId) it.copy(selected = selected) else it
             }
-            // keep each repo's managed flag in sync with actual selections
+            // 部分勾选也算受管理，refreshManaged 才会刷新该仓库；全部取消才 false。
             val repos = current.repos.map { repo ->
                 val wfs = workflows.filter { it.repoId == repo.id }
-                repo.copy(managed = wfs.isNotEmpty() && wfs.all { it.selected })
+                repo.copy(managed = wfs.any { it.selected })
             }
             prefs[snapshotKey] = json.encodeToString(current.copy(workflows = workflows, repos = repos))
 
@@ -658,7 +680,10 @@ class AppRepository(private val context: Context, private val api: GitHubApi) {
             // refreshed managed repo was really deleted. Drop rules left with no
             // workflow so a stale alarm cannot keep firing 404s.
             val survivingIds = merged.map { it.id }.toSet()
-            prefs[rulesKey] = json.encodeToString(pruneRulesToSurvivingWorkflows(prefs, survivingIds))
+            // 按 repoId 同步规则里的仓库全名，改名后不能继续指向旧路径。
+            prefs[rulesKey] = json.encodeToString(
+                syncRuleRepoNames(pruneRulesToSurvivingWorkflows(prefs, survivingIds), repos)
+            )
         }
         return ApiResult.Success(failures)
     }
@@ -734,7 +759,10 @@ class AppRepository(private val context: Context, private val api: GitHubApi) {
                     // keeps firing 404s. Workflows kept due to a network failure
                     // remain in `workflows` and are never treated as deleted.
                     val survivingIds = workflows.map { it.id }.toSet()
-                    prefs[rulesKey] = json.encodeToString(pruneRulesToSurvivingWorkflows(prefs, survivingIds))
+                    // 扫描拿到最新仓库全名，按 repoId 同步规则，避免改名后仍用旧路径。
+                    prefs[rulesKey] = json.encodeToString(
+                        syncRuleRepoNames(pruneRulesToSurvivingWorkflows(prefs, survivingIds), repos)
+                    )
                 }
                 return ApiResult.Success(failures)
             }

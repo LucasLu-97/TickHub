@@ -5,6 +5,7 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.lucas.tickhub.data.RuleStatus
+import com.lucas.tickhub.data.RuleType
 import com.lucas.tickhub.domain.RuleEngine
 import com.lucas.tickhub.util.AppLogger
 import com.lucas.tickhub.util.L10n
@@ -48,11 +49,35 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
     fun setLanguage(lang: L10n.Lang) = c.setLanguage(lang)
 
     /** China-only statutory calendar opt-in. Turning it on immediately fetches
-     *  current + next year data (cached thereafter); turning off stops refreshes. */
+     *  current + next year data (cached thereafter); turning off stops refreshes
+     *  and disables LEGAL_* rules so cached data can no longer drive check-ins. */
     fun setHolidayEnabled(enabled: Boolean) {
         viewModelScope.launch {
             c.repository.setHolidayEnabled(enabled)
-            if (enabled) refreshHolidays()
+            if (enabled) {
+                // 打开开关只拉数据，不自动恢复规则：是否启用由用户手动决定。
+                refreshHolidays()
+            } else {
+                // 关闭后 LEGAL_* 规则仍会按缓存假日数据执行，必须一并停用并撤闹钟。
+                val legalRules = c.repository.getRulesOnce().filter {
+                    it.status == RuleStatus.ENABLED &&
+                        (it.type == RuleType.LEGAL_HOLIDAY || it.type == RuleType.LEGAL_WORKDAY)
+                }
+                for (rule in legalRules) {
+                    // 原子补丁：只改当前仍 ENABLED 的 LEGAL_* 规则，不覆盖并发改动。
+                    val updated = c.repository.updateRuleFields(rule.id) { cur ->
+                        if (cur.status == RuleStatus.ENABLED &&
+                            (cur.type == RuleType.LEGAL_HOLIDAY || cur.type == RuleType.LEGAL_WORKDAY)
+                        ) cur.copy(
+                            status = RuleStatus.DISABLED,
+                            retryAt = null,
+                            retryPlannedAt = null,
+                            retryFailedWfIds = emptyList()
+                        ) else cur
+                    }
+                    if (updated != null) c.alarmScheduler.cancel(rule.id)
+                }
+            }
         }
     }
 

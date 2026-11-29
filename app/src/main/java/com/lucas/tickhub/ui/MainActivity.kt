@@ -40,17 +40,11 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.lucas.tickhub.ui.theme.TickHubTheme
 
-/** Process-wide notification permission state so Settings can reflect the
- *  user's choice and offer a way back without a manual trip to system settings. */
-object PermissionState {
-    val notificationGranted = androidx.compose.runtime.mutableStateOf(true)
-}
-
 class MainActivity : ComponentActivity() {
 
     private val notificationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
-    ) { granted -> PermissionState.notificationGranted.value = granted }
+    ) { /* 权限结果无需缓存：SettingsScreen 在 onResume 时重新读取系统状态 */ }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -58,7 +52,6 @@ class MainActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val granted = ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) ==
                 PackageManager.PERMISSION_GRANTED
-            PermissionState.notificationGranted.value = granted
             if (!granted) notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
         setContent { TickHubApp() }

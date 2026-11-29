@@ -46,6 +46,26 @@ sealed class ApiResult<out T> {
     }
 }
 
+/**
+ * 403 限流判定的纯函数（JVM 可单测）：429 一律算限流；403 只在明确的
+ * X-RateLimit-Remaining=0 / Retry-After / 二级限流文案时才算限流，
+ * 普通 403 是权限错误，不能误报成“访问频率受限，请稍后再试”。
+ */
+fun isRateLimitedError(
+    code: Int?,
+    rateRemaining: String?,
+    retryAfter: String?,
+    message: String?
+): Boolean {
+    if (code == 429) return true
+    if (code != 403) return false
+    if (rateRemaining == "0") return true
+    if (!retryAfter.isNullOrBlank()) return true
+    val text = message.orEmpty()
+    return text.contains("secondary rate limit", ignoreCase = true) ||
+        text.contains("rate limit exceeded", ignoreCase = true)
+}
+
 class GitHubApi {
 
     companion object {
@@ -336,17 +356,13 @@ class GitHubApi {
         }
     }
 
-    /** 403 可能是权限错误，也可能是主/二级限流：只有明确的限流信号才标记为限流，
-     *  否则普通权限错误会被误报成“访问频率受限，请稍后再试”。 */
-    private fun isRateLimited(response: Response, raw: String): Boolean {
-        if (response.code == 429) return true
-        if (response.code != 403) return false
-        if (response.header("X-RateLimit-Remaining") == "0") return true
-        if (!response.header("Retry-After").isNullOrBlank()) return true
-        val message = parseMessage(raw).orEmpty()
-        return message.contains("secondary rate limit", ignoreCase = true) ||
-            message.contains("rate limit exceeded", ignoreCase = true)
-    }
+    /** 从 Response 提取限流信号，判定逻辑交给纯函数 isRateLimitedError。 */
+    private fun isRateLimited(response: Response, raw: String): Boolean = isRateLimitedError(
+        code = response.code,
+        rateRemaining = response.header("X-RateLimit-Remaining"),
+        retryAfter = response.header("Retry-After"),
+        message = parseMessage(raw)
+    )
 
     private fun parseMessage(raw: String): String? = try {
         json.decodeFromString<ErrorBody>(raw).message

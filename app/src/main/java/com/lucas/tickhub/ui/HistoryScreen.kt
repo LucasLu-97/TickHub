@@ -26,11 +26,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
-private val fmt = SimpleDateFormat("MM-dd HH:mm:ss", Locale.getDefault())
+// DateTimeFormatter 线程安全，可跨重组/后台线程复用，替代非线程安全的 SimpleDateFormat
+private val fmt: DateTimeFormatter = DateTimeFormatter.ofPattern("MM-dd HH:mm:ss")
+private fun formatEpoch(epochMillis: Long): String =
+    Instant.ofEpochMilli(epochMillis).atZone(ZoneId.systemDefault()).format(fmt)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -93,7 +96,8 @@ fun HistoryScreen(vm: HistoryViewModel) {
                         },
                         selected = selectedIds.contains(log.id),
                         autoSelected = multiSelect && selectedIds.contains(log.id),
-                        // history is timeline-ordered: no drag handle; long-press only dims the card
+                        // history is timeline-ordered: no drag handle passed, so cards never
+                        // enter SwipeableCard's dragging/dim state (长按只滑动不拖拽)
                         content = { LogCardContent(log) }
                     )
                 }
@@ -126,9 +130,9 @@ private fun LogCardContent(log: TriggerLog) {
             Text(log.repoFullName.split("/").lastOrNull() ?: log.repoFullName, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Spacer(Modifier.height(4.dp))
-        Text(t("计划：") + fmt.format(Date(log.plannedAt)), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(t("计划：") + formatEpoch(log.plannedAt), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-            log.firedAt?.let { Text(t("实际：") + fmt.format(Date(it)), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f)) }
+            log.firedAt?.let { Text(t("实际：") + formatEpoch(it), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f)) }
                 ?: Spacer(Modifier.weight(1f))
             if (log.tracking) {
                 // plain live-growing duration text — no spinner on history cards

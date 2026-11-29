@@ -42,10 +42,11 @@ object NotificationHelper {
                 nm.createNotificationChannel(
                     NotificationChannel(id, name, importance).apply { description = desc }
                 )
-            } else if (existing.name != name) {
-                // Channel importance is immutable, but the displayed name can
-                // follow a language change.
+            } else if (existing.name != name || existing.description != desc) {
+                // Channel importance is immutable, but the displayed name and
+                // description can follow a language change.
                 existing.name = name
+                existing.description = desc
                 nm.createNotificationChannel(existing)
             }
         }

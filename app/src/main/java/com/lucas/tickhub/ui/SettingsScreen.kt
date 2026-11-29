@@ -43,6 +43,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.getSystemService
@@ -109,7 +110,15 @@ fun SettingsScreen(vm: SettingsViewModel, onOpenLogs: (() -> Unit)? = null) {
                 title = { Text(t("设置")) },
                 actions = {
                     val themeLabel = t("切换主题")
-                    IconButton(onClick = { com.lucas.tickhub.util.Haptics.tick(context); vm.cycleTheme() }, modifier = androidx.compose.ui.Modifier.semantics { contentDescription = themeLabel }) {
+                    val themeState = when (themeMode) {
+                        0 -> t("浅色")
+                        1 -> t("深色")
+                        else -> t("跟随系统")
+                    }
+                    IconButton(onClick = { com.lucas.tickhub.util.Haptics.tick(context); vm.cycleTheme() }, modifier = androidx.compose.ui.Modifier.semantics {
+                        contentDescription = themeLabel
+                        stateDescription = themeState
+                    }) {
                         Text(
                             when (themeMode) {
                                 0 -> "☀"   // light
@@ -253,6 +262,7 @@ fun SettingsScreen(vm: SettingsViewModel, onOpenLogs: (() -> Unit)? = null) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(t("中国法定节假日"), style = MaterialTheme.typography.titleMedium)
                             Text(t("仅中国用户需要：开启后拉取节假日数据，支持「法定工作日/节假日」周期。非中国地区不支持此周期。"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(t("关闭会停用法定节假日规则"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
                         }
                         MiuixSwitch(checked = holidayEnabled, onCheckedChange = { vm.setHolidayEnabled(it) }, description = t("中国法定节假日"))
                     }
