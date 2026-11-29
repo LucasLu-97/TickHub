@@ -2,10 +2,9 @@
 # Shrink unused code/dex/resources to cut APK/AAB size and ART (odex/vdex)
 # footprint. Obfuscation stays OFF: readable stack traces + safe reflection.
 -dontobfuscate
-# No global -dontwarn: it hid the R8 warnings that caused three launch crashes.
-# Targeted -dontwarn lines below cover the known noisy libraries.
+# No global -dontwarn: targeted rules below cover the known noisy libraries.
 
-# ---- kotlinx.serialization (CRITICAL: launch crash v1.0.0/v1.0.1/v1.3.1-beta) ----
+# ---- kotlinx.serialization (reflection / generated serializers) ----
 # SettingsState reads serialized rules/logs synchronously at construction. If R8
 # strips the generated $$serializer or its descriptor classes, that read throws
 # immediately and the app flash-crashes on launch. Use the official rule set.
@@ -18,14 +17,14 @@
     kotlinx.serialization.KSerializer serializer(...);
 }
 # Keep ALL generated serializers (incl. descriptor classes) for our models.
--keep,includedescriptorclasses class com.lucaslu.tickhub.data.**$$serializer { *; }
--keepclassmembers class com.lucaslu.tickhub.data.** {
+-keep,includedescriptorclasses class com.lucas.tickhub.data.**$$serializer { *; }
+-keepclassmembers class com.lucas.tickhub.data.** {
     *** Companion;
     kotlinx.serialization.KSerializer serializer(...);
 }
 # Keep our data models (serialized by kotlinx.serialization); UI/domain/repository
 # are shrinkable — R8 can inline/strip dead code for a smaller dex.
--keep class com.lucaslu.tickhub.data.** { *; }
+-keep class com.lucas.tickhub.data.** { *; }
 
 # Enums referenced by name from serialized state.
 -keepclassmembers enum * {
@@ -38,13 +37,11 @@
 -dontwarn androidx.datastore.**
 -dontwarn kotlinx.coroutines.**
 
-# ---- WorkManager / Room (CRITICAL: launch crash v1.3.1/v1.3.2-beta) ----
+# ---- WorkManager / Room (framework-instantiated internals) ----
 # The app has no direct Room dependency, but WorkManager 2.x pulls Room in
 # transitively and reflectively constructs WorkDatabase_Impl (Room-generated).
-# Keep both rule families — deleting either caused a ContentProvider crash.
-# WorkManagerInitializer reflectively calls WorkDatabase_Impl's no-arg ctor.
-# R8 strips it as "unused" -> NoSuchMethodException -> crash in ContentProvider
-# before Application.onCreate. This is the official WorkManager+R8 keep rule.
+# Keep both rule families. WorkManagerInitializer reflectively calls
+# WorkDatabase_Impl's no-arg constructor before Application.onCreate.
 -keep class androidx.work.impl.** { *; }
 -keep class androidx.room.** { *; }
 # App Startup reflectively instantiates initializers (Class.forName via manifest).
@@ -58,8 +55,8 @@
 
 # ---- Android components instantiated by framework by name ----
 -keep class * extends android.app.BroadcastReceiver { *; }
--keep class com.lucaslu.tickhub.TickHubApp { *; }
--keep class com.lucaslu.tickhub.ui.MainActivity { *; }
+-keep class com.lucas.tickhub.TickHubApp { *; }
+-keep class com.lucas.tickhub.ui.MainActivity { *; }
 
 # ---- Compose / networking ----
 -keep class androidx.compose.ui.platform.ComposeView { *; }

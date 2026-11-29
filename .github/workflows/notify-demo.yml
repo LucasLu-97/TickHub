@@ -1,3 +1,0 @@
-# Removed: the notification-icon demo was a one-off debugging tool used to
-# diagnose a HyperOS icon-cache issue. Kept as an empty file because the
-# incremental sync script cannot delete remote files.

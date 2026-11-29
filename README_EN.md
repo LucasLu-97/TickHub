@@ -48,8 +48,6 @@ Check all workflow files in this GitHub repository, disable on.schedule (includi
 
 Download the latest build from [Releases](https://github.com/LucasLu-97/TickHub/releases). Android 8.0 or newer is required.
 
-The current package name is `com.lucas.tickhub`. If you installed an older build (`com.lucaslu.tickhub`), uninstall it first; otherwise both apps will trigger runs separately.
-
 ### 3. Sign in with GitHub
 
 Open the app and tap "Sign in with GitHub". A device code will appear in your browser; enter it on GitHub's official page, authorize the app, then switch back.
@@ -104,7 +102,7 @@ Push a tag and GitHub Actions will run the tests, check the R8 keep rules, sign 
 git tag v1.0.0 && git push origin v1.0.0
 ```
 
-You can also trigger the workflow manually for a test artifact. Those builds have a lower version code — uninstall the release first, or use `adb install -r -d <apk>` to allow the downgrade.
+You can also trigger the workflow manually for a test artifact. Test builds are for debugging; uninstall the current version before installing one.
 
 Local build (needs Android SDK):
 

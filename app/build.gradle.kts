@@ -16,11 +16,11 @@ val githubClientId = (project.findProperty("githubClientId") as? String)
     ?: defaultGithubClientId
 
 android {
-    namespace = "com.lucaslu.tickhub"
+    namespace = "com.lucas.tickhub"
     compileSdk = libs.versions.compileSdk.get().toInt()
 
     defaultConfig {
-        applicationId = "com.lucas.tickhub" // NEW package id — busts HyperOS cached launcher icon
+        applicationId = "com.lucas.tickhub"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
         // versionCode/versionName are injected by CI, with local fallback
@@ -59,11 +59,9 @@ android {
             isMinifyEnabled = false
         }
         getByName("release") {
-            // R8 enabled for store release + smaller APK. The v1.0.0/v1.0.1
-            // launch crashes were caused by missing kotlinx.serialization keep
-            // rules; those rules are now explicit in proguard-rules.pro.
-            // Obfuscation stays off (-dontobfuscate) so stack traces remain
-            // readable and serialization is safe — shrink alone yields the size win.
+            // Shrink-only release build: smaller APK without obfuscation, so
+            // stack traces stay readable. Reflection-heavy libraries and
+            // serialized models are covered by explicit keep rules.
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")

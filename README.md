@@ -48,8 +48,6 @@ on:
 
 到 [Releases](https://github.com/LucasLu-97/TickHub/releases) 下载最新版本，需要 Android 8.0 以上。
 
-当前包名是 `com.lucas.tickhub`。如果装过旧版（`com.lucaslu.tickhub`），先卸载再装，否则两套 App 会各自触发一次。
-
 ### 3. 登录 GitHub
 
 打开 App，点"使用 GitHub 登录"。浏览器会显示设备码，在 GitHub 官方页面输入并授权，再切回 App。
@@ -104,7 +102,7 @@ OAuth Client ID 使用的是 GitHub 官方公开值，不是密钥，可以直�
 git tag v1.0.0 && git push origin v1.0.0
 ```
 
-也可以在 Actions 页手动触发，产出测试用的 artifact。测试包版本号较低，如果手机上已经装了正式版，需要先卸载，或用 `adb install -r -d <apk>` 允许降级安装。
+也可以在 Actions 页手动触发，产出测试用的 artifact。测试包仅供调试，安装前请先卸载当前版本。
 
 本地构建需要 Android SDK：
 
