@@ -33,15 +33,8 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      # runner 已自带 Android SDK 与 cmdline-tools；setup-android 会尝试安装
-      # 已废弃的 `tools` 包而失败，因此这里直接用 sdkmanager 补齐 platform。
-      - name: Install Android SDK platform 37
-        run: |
-          set -euo pipefail
-          SDKMANAGER=$(find /usr/local/lib/android/sdk/cmdline-tools -name sdkmanager -type f | head -1)
-          [ -n "$SDKMANAGER" ] || { echo "sdkmanager not found"; exit 1; }
-          yes | "$SDKMANAGER" --licenses > /dev/null || true
-          "$SDKMANAGER" --install "platforms;android-37"
+      # runner 已自带 compileSdk 37 所需 platform；不要再尝试 sdkmanager 安装
+      # （setup-android 会装废弃的 tools，直接安装 37 会报 package not found）。
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@0b6dd653ba04f4f93bf581ec31e66cbd7dcb644d # v4
