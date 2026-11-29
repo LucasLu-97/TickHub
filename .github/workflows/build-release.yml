@@ -19,6 +19,10 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # GitHub Actions 不支持 step 级 permissions；Release 步骤需要写权限，
+    # 因此在本 job 级提升（其余步骤不主动写仓库）。
+    permissions:
+      contents: write
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -231,9 +235,6 @@ jobs:
 
       - name: Create/Update GitHub Release
         if: startsWith(github.ref, 'refs/tags/')
-        # 仅此步骤提升为写权限，其余步骤保持 contents: read。
-        permissions:
-          contents: write
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           files: TickHub-v${{ steps.version.outputs.name }}.apk
