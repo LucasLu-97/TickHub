@@ -33,6 +33,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.ui.Alignment
@@ -250,12 +251,13 @@ fun SettingsScreen(vm: SettingsViewModel, onOpenLogs: (() -> Unit)? = null) {
             }
             Spacer(Modifier.height(16.dp))
 
+            val logsLabel = t("打开调试日志")
             Card(
                 modifier = Modifier.fillMaxWidth().clickable(
                     role = androidx.compose.ui.semantics.Role.Button,
                     onClickLabel = t("调试日志")
                 ) { com.lucas.tickhub.util.Haptics.tick(context); onOpenLogs?.invoke() }
-                    .semantics { contentDescription = t("打开调试日志") },
+                    .semantics { contentDescription = logsLabel },
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
