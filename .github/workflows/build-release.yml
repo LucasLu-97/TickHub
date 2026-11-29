@@ -33,11 +33,13 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
-
+      # runner 已自带 Android SDK 与 cmdline-tools；setup-android 会尝试安装
+      # 已废弃的 `tools` 包而失败，因此这里直接用 sdkmanager 补齐 platform。
       - name: Install Android SDK platform 37
-        run: sdkmanager --install "platforms;android-37"
+        run: |
+          set -euo pipefail
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager --install "platforms;android-37"
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@0b6dd653ba04f4f93bf581ec31e66cbd7dcb644d # v4
