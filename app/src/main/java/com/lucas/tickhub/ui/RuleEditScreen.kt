@@ -76,7 +76,11 @@ fun RuleEditScreen(
     var dateTarget by remember { mutableStateOf("once") }
 
     // editing shows only the repo this rule belongs to; creating shows all
-    val editRepoId = existing?.repoId ?: 0L
+    // 旧规则可能没有 repoId（=0）：用规则内的工作流反查所属仓库作为兜底
+    val rawRepoId = existing?.repoId ?: 0L
+    val editRepoId = if (rawRepoId == 0L && existing != null) {
+        workflows.firstOrNull { it.id in existing.resolvedWorkflowIds() }?.repoId ?: 0L
+    } else rawRepoId
     val visibleWorkflows = if (existing != null) workflows.filter { it.repoId == editRepoId } else workflows
     val grouped = visibleWorkflows.groupBy { it.repoId }
     var expandedRepo by remember {
@@ -211,32 +215,38 @@ fun RuleEditScreen(
                     ) -> error = com.lucas.tickhub.util.L10n.tNow("一次性规则的日期或时间已过，请选择未来的时间")
                     else -> {
                         val chosen = workflows.filter { selectedIds.contains(it.id) }
-                        // split by repo: one rule per repo, each with its own workflows
-                        val rules = chosen.groupBy { it.repoId }.map { (repoId, wfs) ->
-                            Rule(
-                                id = UUID.randomUUID().toString(),
-                                workflowId = wfs.first().id,
-                                workflowIds = wfs.map { it.id },
-                                workflowName = wfs.first().name,
-                                workflowNames = wfs.map { it.name },
-                                repoFullName = repoNames[repoId] ?: "",
-                                repoId = repoId,
-                                type = type,
-                                hour = parseHour(timeSlots.first()),
-                                minute = parseMinute(timeSlots.first()),
-                                timeSlots = timeSlots,
-                                onceDate = if (type == RuleType.ONCE) onceDate else null,
-                                weekdays = if (type == RuleType.WEEKLY) selectedDays.sorted() else emptyList(),
-                                intervalDays = if (type == RuleType.EVERY_N_DAYS) interval else 7,
-                                startDate = if (type == RuleType.EVERY_N_DAYS) startDate else null,
-                                driftMinutes = driftMinutes,
-                                // Editing a DISABLED/COMPLETED rule must not
-                                // silently re-enable it and arm an alarm.
-                                status = existing?.status ?: RuleStatus.ENABLED,
-                                createdAt = existing?.createdAt ?: System.currentTimeMillis()
-                            )
+                        // visibleWorkflows 可能为空但 selectedIds 非空（旧规则 / 工作流已被取消纳管）：
+                        // 此时 chosen 为空，必须给出明确错误，不能静默关闭。
+                        if (chosen.isEmpty()) {
+                            error = com.lucas.tickhub.util.L10n.tNow("所选工作流不可用，请返回仓库页重新勾选")
+                        } else {
+                            // split by repo: one rule per repo, each with its own workflows
+                            val rules = chosen.groupBy { it.repoId }.map { (repoId, wfs) ->
+                                Rule(
+                                    id = UUID.randomUUID().toString(),
+                                    workflowId = wfs.first().id,
+                                    workflowIds = wfs.map { it.id },
+                                    workflowName = wfs.first().name,
+                                    workflowNames = wfs.map { it.name },
+                                    repoFullName = repoNames[repoId] ?: "",
+                                    repoId = repoId,
+                                    type = type,
+                                    hour = parseHour(timeSlots.first()),
+                                    minute = parseMinute(timeSlots.first()),
+                                    timeSlots = timeSlots,
+                                    onceDate = if (type == RuleType.ONCE) onceDate else null,
+                                    weekdays = if (type == RuleType.WEEKLY) selectedDays.sorted() else emptyList(),
+                                    intervalDays = if (type == RuleType.EVERY_N_DAYS) interval else 7,
+                                    startDate = if (type == RuleType.EVERY_N_DAYS) startDate else null,
+                                    driftMinutes = driftMinutes,
+                                    // Editing a DISABLED/COMPLETED rule must not
+                                    // silently re-enable it and arm an alarm.
+                                    status = existing?.status ?: RuleStatus.ENABLED,
+                                    createdAt = existing?.createdAt ?: System.currentTimeMillis()
+                                )
+                            }
+                            onSave(rules)
                         }
-                        onSave(rules)
                     }
                 }
             }, modifier = Modifier.weight(1f)) { Text(t("保存")) }

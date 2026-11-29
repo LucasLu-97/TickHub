@@ -10,8 +10,11 @@ import com.lucas.tickhub.R
 
 /** Posts a simple completion notification for tracked workflow runs. */
 object NotificationHelper {
-    private const val CHANNEL_ID = "tickhub_run_result"
-    private val CHANNEL_NAME get() = com.lucas.tickhub.util.L10n.tNow("触发结果通知")
+    // 普通结果保持默认重要性；登录失效/执行失败走高重要性渠道，确保能提醒到用户
+    private const val CHANNEL_RESULT_ID = "tickhub_run_result"
+    private const val CHANNEL_ALERT_ID = "tickhub_alert"
+    private val RESULT_CHANNEL_NAME get() = L10n.tNow("触发结果通知")
+    private val ALERT_CHANNEL_NAME get() = L10n.tNow("重要提醒")
     private const val NOTIF_ID_BASE = 1_000_000
     // Clock blue from the launcher icon; tints the monochrome small icon.
     private const val ACCENT_COLOR = 0xFF58A6FF.toInt()
@@ -26,20 +29,23 @@ object NotificationHelper {
         return android.app.PendingIntent.getActivity(context, 0, intent, flags)
     }
 
-    private fun ensureChannel(context: Context) {
+    private fun ensureChannel(context: Context, alert: Boolean) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val nm = context.getSystemService(NotificationManager::class.java)
-            val existing = nm.getNotificationChannel(CHANNEL_ID)
+            val id = if (alert) CHANNEL_ALERT_ID else CHANNEL_RESULT_ID
+            val name = if (alert) ALERT_CHANNEL_NAME else RESULT_CHANNEL_NAME
+            val desc = if (alert) L10n.tNow("登录失效或执行失败等重要提醒")
+                       else L10n.tNow("工作流触发执行完成后的普通结果通知")
+            val importance = if (alert) NotificationManager.IMPORTANCE_HIGH else NotificationManager.IMPORTANCE_DEFAULT
+            val existing = nm.getNotificationChannel(id)
             if (existing == null) {
                 nm.createNotificationChannel(
-                    NotificationChannel(CHANNEL_ID, CHANNEL_NAME, NotificationManager.IMPORTANCE_DEFAULT).apply {
-                        description = com.lucas.tickhub.util.L10n.tNow("工作流触发执行完成后的成功/失败通知")
-                    }
+                    NotificationChannel(id, name, importance).apply { description = desc }
                 )
-            } else if (existing.name != CHANNEL_NAME) {
+            } else if (existing.name != name) {
                 // Channel importance is immutable, but the displayed name can
                 // follow a language change.
-                existing.name = CHANNEL_NAME
+                existing.name = name
                 nm.createNotificationChannel(existing)
             }
         }
@@ -48,9 +54,9 @@ object NotificationHelper {
     /** Token revoked (401) — tell the user to sign in again; tapping opens the app. */
     fun notifyAuthExpired(context: Context) {
         runCatching {
-            ensureChannel(context)
+            ensureChannel(context, alert = true)
             val nm = context.getSystemService(NotificationManager::class.java)
-            val notif = NotificationCompat.Builder(context, CHANNEL_ID)
+            val notif = NotificationCompat.Builder(context, CHANNEL_ALERT_ID)
                 .setSmallIcon(R.drawable.ic_notif_small)
                 .setColor(ACCENT_COLOR)
                 .setContentIntent(contentIntent(context))
@@ -66,9 +72,9 @@ object NotificationHelper {
     /** One-time ordinary notification when exact-alarm permission is missing. */
     fun notifyExactAlarmNeeded(context: Context) {
         runCatching {
-            ensureChannel(context)
+            ensureChannel(context, alert = false)
             val nm = context.getSystemService(NotificationManager::class.java)
-            val notif = NotificationCompat.Builder(context, CHANNEL_ID)
+            val notif = NotificationCompat.Builder(context, CHANNEL_RESULT_ID)
                 .setSmallIcon(R.drawable.ic_notif_small)
                 .setColor(ACCENT_COLOR)
                 .setContentIntent(contentIntent(context))
@@ -85,7 +91,7 @@ object NotificationHelper {
      *  manual toggle so the user gets a definite answer. */
     fun notifyHolidayRefresh(context: Context, outcome: Int, manual: Boolean, years: List<Int> = emptyList()) {
         runCatching {
-            ensureChannel(context)
+            ensureChannel(context, alert = false)
             val nm = context.getSystemService(NotificationManager::class.java)
             val (title, text) = when (outcome) {
                 0 -> L10n.tNow("TickHub · 节假日数据已更新") to
@@ -100,7 +106,7 @@ object NotificationHelper {
                 else -> L10n.tNow("TickHub · 节假日数据拉取失败") to
                     L10n.tNow("请检查网络后重试；可到设置关闭再开启节假日开关重新拉取")
             }
-            val notif = NotificationCompat.Builder(context, CHANNEL_ID)
+            val notif = NotificationCompat.Builder(context, CHANNEL_RESULT_ID)
                 .setSmallIcon(R.drawable.ic_notif_small)
                 .setColor(ACCENT_COLOR)
                 .setContentIntent(contentIntent(context))
@@ -115,16 +121,18 @@ object NotificationHelper {
 
     fun notifyResult(context: Context, idSeed: Int, title: String, message: String, success: Boolean) {
         runCatching {
-            ensureChannel(context)
+            // 执行失败走高重要性渠道，成功/普通结果仍走默认渠道
+            val alert = !success
+            ensureChannel(context, alert = alert)
             val nm = context.getSystemService(NotificationManager::class.java)
-            val notif = NotificationCompat.Builder(context, CHANNEL_ID)
+            val notif = NotificationCompat.Builder(context, if (alert) CHANNEL_ALERT_ID else CHANNEL_RESULT_ID)
                 .setSmallIcon(R.drawable.ic_notif_small)
                 .setColor(ACCENT_COLOR)
                 .setContentIntent(contentIntent(context))
                 .setContentTitle(title)
                 .setContentText(message)
                 .setAutoCancel(true)
-                .setPriority(if (success) NotificationCompat.PRIORITY_DEFAULT else NotificationCompat.PRIORITY_HIGH)
+                .setPriority(if (alert) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
                 .build()
             val safeSeed = (idSeed and 0x7fffffff) % 1_000_000 // avoid overflow past base
             nm.notify(NOTIF_ID_BASE + safeSeed, notif)

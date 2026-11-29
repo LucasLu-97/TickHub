@@ -188,7 +188,9 @@ object L10n {
         "复制全部" to "Copy all", "分享日志文件" to "Share log file", "已清空" to "Cleared",
         "清空" to "Clear", "暂无日志文件" to "No log file yet", "TickHub 调试日志" to "TickHub debug log",
         "分享日志" to "Share log", "日志未初始化" to "Log not initialized", "（暂无日志）" to "(no logs yet)",
-        "触发结果通知" to "Trigger result", "工作流触发执行完成后的成功/失败通知" to "Success or failure notification after a workflow run finishes",
+        "触发结果通知" to "Trigger result",
+        "工作流触发执行完成后的成功/失败通知" to "Success or failure notification after a workflow run finishes",
+        "工作流触发执行完成后的普通结果通知" to "Normal result notification after a workflow run finishes",
         // ---- notifications / errors ----
         "执行成功" to "Run succeeded", "执行失败" to "Run failed",
         "TickHub · 执行结果未确认" to "TickHub · Result unconfirmed",
@@ -231,5 +233,14 @@ object L10n {
         "网络错误：{0}" to "Network error: {0}", "解析响应失败：{0}" to "Failed to parse response: {0}",
         "仓库名无效：" to "Invalid repo name: ",
         "工作流执行失败（GitHub 结论）" to "Workflow run failed (GitHub conclusion)",
+        // ---- 1.0.2 additions ----
+        "日志可能包含用户名和私有仓库名，分享前请检查" to "Logs may contain usernames and private repository names. Check before sharing.",
+        "退出登录会清除本地规则、触发历史与调试日志，且不可恢复。确定继续？" to "Signing out clears local rules, trigger history and debug logs. This cannot be undone. Continue?",
+        "确认退出" to "Sign out",
+        "所选工作流不可用，请返回仓库页重新勾选" to "Selected workflows are unavailable. Please reselect on the Repos tab.",
+        "未找到浏览器，请手动访问 github.com/login/device" to "No browser found. Please visit github.com/login/device manually.",
+        "授权地址：" to "Authorization URL: ",
+        "重要提醒" to "Important alerts",
+        "登录失效或执行失败等重要提醒" to "Important alerts such as sign-in expiry or failed runs",
     )
 }

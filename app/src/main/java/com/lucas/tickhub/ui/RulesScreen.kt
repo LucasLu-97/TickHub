@@ -66,11 +66,16 @@ fun RulesScreen(vm: RuleViewModel) {
     var orderedRules by remember { mutableStateOf<List<com.lucas.tickhub.data.Rule>>(emptyList()) }
     val savedRuleOrder = orders["rules"] ?: emptyList()
     val savedRepoOrder = orders["repos"] ?: emptyList()
-    val repoNameOrder = vm.applyOrder(snapshot.repos, savedRepoOrder) { it.id.toString() }
-        .map { it.fullName.split("/").lastOrNull() ?: it.fullName }
+    // 分组 key 用 repoId（老数据回退 fullName），避免不同 owner 的同名仓库被合并；
+    // fullName 只用来显示短名。
+    fun groupKeyOf(rule: com.lucas.tickhub.data.Rule): String =
+        if (rule.repoId != 0L) "id:${rule.repoId}" else "name:${rule.repoFullName}"
 
     fun groupNameOf(rule: com.lucas.tickhub.data.Rule): String =
         rule.repoFullName.split("/").lastOrNull().takeUnless { it.isNullOrBlank() } ?: com.lucas.tickhub.util.L10n.tNow("未分类")
+
+    val repoKeyOrder = vm.applyOrder(snapshot.repos, savedRepoOrder) { it.id.toString() }
+        .map { "id:${it.id}" }
 
     LaunchedEffect(rules, savedRuleOrder) {
         orderedRules = vm.applyOrder(rules, savedRuleOrder) { it.id }
@@ -79,10 +84,10 @@ fun RulesScreen(vm: RuleViewModel) {
     // Group rules by repo, ordered by the repo page's saved order.
     // Each group gets its OWN LazyColumn + Reorderable state, so a card physically
     // cannot leave its group — no cross-group ghost animation at all.
-    val groups = remember(orderedRules, repoNameOrder) {
+    val groups = remember(orderedRules, repoKeyOrder) {
         val g = linkedMapOf<String, List<com.lucas.tickhub.data.Rule>>()
-        val raw = orderedRules.groupBy { groupNameOf(it) }
-        repoNameOrder.forEach { raw[it]?.let { v -> g[it] = v } }
+        val raw = orderedRules.groupBy { groupKeyOf(it) }
+        repoKeyOrder.forEach { raw[it]?.let { v -> g[it] = v } }
         raw.forEach { (k, v) -> if (!g.containsKey(k)) g[k] = v }
         g
     }
@@ -173,9 +178,9 @@ fun RulesScreen(vm: RuleViewModel) {
                 .verticalScroll(androidx.compose.foundation.rememberScrollState())
                 .padding(bottom = 88.dp)
         ) {
-            groups.forEach { (repoName, groupRules) ->
+            groups.forEach { (_, groupRules) ->
                 Text(
-                    repoName,
+                    groupNameOf(groupRules.first()),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 12.dp, bottom = 4.dp)

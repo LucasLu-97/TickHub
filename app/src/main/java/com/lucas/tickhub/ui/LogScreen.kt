@@ -6,6 +6,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.widget.Toast
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Column
@@ -75,13 +76,17 @@ fun LogScreen(onBack: (() -> Unit)? = null) {
     ) { pad ->
     Column(modifier = Modifier.fillMaxSize().padding(pad).padding(horizontal = 16.dp).padding(top = 4.dp)) {
         Text(t("记录闹钟注册/触发、网络等待、dispatch 全过程，可导出分析故障"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(t("日志可能包含用户名和私有仓库名，分享前请检查"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
         Spacer(Modifier.height(12.dp))
 
         Row {
             Button(onClick = { reloadLogs() }, modifier = Modifier.weight(1f).padding(end = 4.dp)) { Text(t("刷新")) }
             OutlinedButton(onClick = {
                 copyToClipboard(context, logText)
-                Toast.makeText(context, com.lucas.tickhub.util.L10n.tNow("日志已复制，可粘贴发送"), Toast.LENGTH_SHORT).show()
+                // Android 13+ 系统自带复制成功提示，跳过应用 Toast 避免双重提示
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+                    Toast.makeText(context, com.lucas.tickhub.util.L10n.tNow("日志已复制，可粘贴发送"), Toast.LENGTH_SHORT).show()
+                }
             }, modifier = Modifier.weight(1f).padding(start = 4.dp)) { Text(t("复制全部")) }
         }
         Spacer(Modifier.height(8.dp))

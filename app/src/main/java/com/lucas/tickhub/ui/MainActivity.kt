@@ -22,6 +22,7 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -34,6 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.lucas.tickhub.ui.theme.TickHubTheme
@@ -81,6 +83,17 @@ private fun TickHubApp() {
         0 -> false
         1 -> true
         else -> androidx.compose.foundation.isSystemInDarkTheme()
+    }
+
+    // 应用内切换主题后同步状态栏/导航栏图标颜色：
+    // 浅色主题用深色图标，深色主题用浅色图标。
+    DisposableEffect(darkTheme) {
+        (context as? android.app.Activity)?.window?.let { window ->
+            val controller = WindowCompat.getInsetsController(window, window.decorView)
+            controller.isAppearanceLightStatusBars = !darkTheme
+            controller.isAppearanceLightNavigationBars = !darkTheme
+        }
+        onDispose { }
     }
 
     TickHubTheme(darkTheme = darkTheme) {

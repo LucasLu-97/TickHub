@@ -23,8 +23,13 @@ class DispatchReceiver : BroadcastReceiver() {
         // A retry alarm for an overdue slot must keep isMakeup=true: on success
         // it advances from THAT slot so the serial catch-up chain continues,
         // instead of skipping all intermediate overdue slots to "now".
+        // Doze/OEM 也会延迟普通闹钟：迟到超过 60 秒同样按补跑处理，否则会从
+        // 当前时间推进，吞掉中间尚未触发的槽。
+        // 手动触发不经过本 Receiver（RuleViewModel 直接 enqueue 且 advance=false），
+        // 因此这里的改动不影响手动豁免语义。
         val isRetry = intent.getBooleanExtra(KEY_IS_RETRY, false)
-        val fromOverdue = DispatchPolicy.retryIsMakeup(isRetry, plannedAt, System.currentTimeMillis())
+        val fromOverdue = DispatchPolicy.retryIsMakeup(isRetry, plannedAt, System.currentTimeMillis()) ||
+            lagSec > 60
         DispatchWorker.enqueue(context, ruleId, plannedAt, isMakeup = fromOverdue)
     }
 

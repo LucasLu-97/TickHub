@@ -32,6 +32,8 @@ class RepoViewModel(app: Application) : AndroidViewModel(app) {
     val orders get() = c.orders
 
     fun scanRepos() {
+        // 与 refreshProfile 双向互斥：refresh 期间不启动 scan。
+        if (c.refreshing.value) return
         val token = c.tokenStore.getToken()
         if (token == null) {
             c.setRepo(RepoUiState(errorKey = "未登录"))
@@ -102,9 +104,17 @@ class RepoViewModel(app: Application) : AndroidViewModel(app) {
             val after = c.repository.getRulesOnce().map { it.id }.toSet()
             (before - after).forEach { c.alarmScheduler.cancel(it) }
             if (result is ApiResult.Success) {
-                c.updateRepo { it.copy(error = null, message = null, messageKey = null, messageArgs = emptyList()) }
+                // 成功态独占屏幕：上次失败的错误提示不能有残留。
+                c.updateRepo {
+                    it.copy(
+                        error = null, errorKey = null, errorArgs = emptyList(),
+                        message = null, messageKey = null, messageArgs = emptyList()
+                    )
+                }
             }
             if (result is ApiResult.Error) {
+                // 失败态独占屏幕：清掉上次成功留下的消息，避免成功/错误同屏。
+                c.updateRepo { it.copy(message = null, messageKey = null, messageArgs = emptyList()) }
                 if (result.isUnauthorized) {
                     c.tokenStore.clearSync()
                     c.setLogin(LoginUiState()) // re-authorize; rules are preserved

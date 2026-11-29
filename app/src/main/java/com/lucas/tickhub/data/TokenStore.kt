@@ -32,9 +32,15 @@ class TokenStore(context: Context) {
             transientToken = token
             return false
         }
+        // commit() 同步落盘：apply() 的异常发生在后台线程，调用方永远看不到失败。
         return try {
-            p.edit().putString(KEY_TOKEN, token).apply()
-            true
+            if (p.edit().putString(KEY_TOKEN, token).commit()) true
+            else {
+                // commit() 返回 false 也是落盘失败，同样降级为进程内 token。
+                demote()
+                transientToken = token
+                false
+            }
         } catch (e: Exception) {
             demote()
             transientToken = token

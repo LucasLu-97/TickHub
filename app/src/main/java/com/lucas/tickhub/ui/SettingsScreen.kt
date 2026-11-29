@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -26,12 +27,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.Lifecycle
@@ -55,6 +58,7 @@ fun SettingsScreen(vm: SettingsViewModel, onOpenLogs: (() -> Unit)? = null) {
     val debugLog by vm.debugLogFlow.collectAsState()
     // Permission toggles happen in system settings; re-read on every resume.
     var resumeTick by remember { mutableIntStateOf(0) }
+    var confirmLogout by remember { mutableStateOf(false) }
     val lifecycle = (context as? androidx.activity.ComponentActivity)?.lifecycle
     DisposableEffect(lifecycle) {
         val observer = LifecycleEventObserver { _, event ->
@@ -75,6 +79,23 @@ fun SettingsScreen(vm: SettingsViewModel, onOpenLogs: (() -> Unit)? = null) {
                 context, android.Manifest.permission.POST_NOTIFICATIONS
             ) == android.content.pm.PackageManager.PERMISSION_GRANTED
         } else true
+    }
+
+    // 退出登录会清空全部本地数据，必须先二次确认
+    if (confirmLogout) {
+        AlertDialog(
+            onDismissRequest = { confirmLogout = false },
+            title = { Text(t("退出登录")) },
+            text = { Text(t("退出登录会清除本地规则、触发历史与调试日志，且不可恢复。确定继续？")) },
+            confirmButton = {
+                TextButton(onClick = {
+                    com.lucas.tickhub.util.Haptics.tick(context)
+                    confirmLogout = false
+                    vm.logout()
+                }) { Text(t("确认退出"), color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { confirmLogout = false }) { Text(t("取消")) } }
+        )
     }
 
     Scaffold(
@@ -216,6 +237,7 @@ fun SettingsScreen(vm: SettingsViewModel, onOpenLogs: (() -> Unit)? = null) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(t("调试日志"), style = MaterialTheme.typography.titleMedium)
                             Text(t("默认关闭以省电；排障时开启，可在日志页导出"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(t("日志可能包含用户名和私有仓库名，分享前请检查"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
                         }
                         MiuixSwitch(checked = debugLog, onCheckedChange = { vm.setDebugLogEnabled(it) }, description = t("调试日志"))
                     }
@@ -290,7 +312,7 @@ fun SettingsScreen(vm: SettingsViewModel, onOpenLogs: (() -> Unit)? = null) {
             Spacer(Modifier.height(24.dp))
 
             OutlinedButton(
-                onClick = { com.lucas.tickhub.util.Haptics.tick(context); vm.logout() },
+                onClick = { com.lucas.tickhub.util.Haptics.tick(context); confirmLogout = true },
                 modifier = Modifier.fillMaxWidth()
             ) { Text(t("退出登录"), color = MaterialTheme.colorScheme.primary) }
         }

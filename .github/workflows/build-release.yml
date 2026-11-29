@@ -6,12 +6,19 @@ on:
       - 'v*'
   workflow_dispatch:
 
+# 同一个 ref 只保留最新 run，避免并发构建互相覆盖产物。
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+# 顶层最小权限；只有 Create/Update Release 步骤需要写权限。
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -22,7 +29,11 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      # ubuntu-latest ships a complete Android SDK; no setup-android action needed.
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
+
+      - name: Install Android SDK platform 37
+        run: sdkmanager --install "platforms;android-37"
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@0b6dd653ba04f4f93bf581ec31e66cbd7dcb644d # v4
@@ -31,6 +42,7 @@ jobs:
         id: version
         run: |
           set -euo pipefail
+          IS_DEV=false
           if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
             TAG="${GITHUB_REF_NAME}"
             # Strict allow-list: never interpolate an unvalidated tag into shell.
@@ -39,9 +51,10 @@ jobs:
             fi
             VERSION_NAME="${TAG#v}"
           else
-            # Manual dev builds: keep a low versionCode so they never block the
-            # upgrade path to future stable releases. README notes that a dev
-            # build must be installed with `adb install -r -d` over a stable.
+            # Manual dev builds are debug-signed and keep a low versionCode so
+            # they never block future stable upgrades. The dev marker also
+            # appears in versionName / artifact name and in the Gradle log.
+            IS_DEV=true
             VERSION_NAME="0.0.1-dev-${GITHUB_RUN_NUMBER}"
           fi
           # Semantic versionCode: MAJOR*1e6 + MINOR*1e4 + PATCH*100 + (0..99).
@@ -50,6 +63,12 @@ jobs:
           NUMERIC="${VERSION_NAME%%-*}"  # strip -beta/-dev suffix
           IFS='.' read -r MAJOR MINOR PATCH <<< "$NUMERIC"
           MAJOR=${MAJOR:-0}; MINOR=${MINOR:-0}; PATCH=${PATCH:-0}
+          # 强制按十进制解析，避免 08/09 被当成八进制导致算术错误。
+          MAJOR=$((10#$MAJOR)); MINOR=$((10#$MINOR)); PATCH=$((10#$PATCH))
+          # MAJOR 超过 2147 时 versionCode 会超出 Int32 上限（AGP 要求 Int）。
+          if [ "$MAJOR" -gt 2147 ]; then
+            echo "MAJOR > 2147 overflows Int32 versionCode: $MAJOR"; exit 1
+          fi
           if [ "$MINOR" -ge 100 ] || [ "$PATCH" -ge 100 ]; then
             echo "MINOR/PATCH must be < 100 for semantic versionCode"; exit 1
           fi
@@ -60,6 +79,7 @@ jobs:
               IS_BETA=true
               # beta (no number) = 1, beta2 = 2 ... beta99 = 99
               if [ -z "$BETA_NUM" ]; then BETA_NUM=1; fi
+              BETA_NUM=$((10#$BETA_NUM))
               if [ "$BETA_NUM" -ge 100 ]; then echo "beta number >= 100 unsupported"; exit 1; fi
               VERSION_CODE=$((VERSION_CODE + BETA_NUM))
               ;;
@@ -68,7 +88,8 @@ jobs:
           echo "name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
           echo "code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
           echo "is_beta=${IS_BETA}" >> "$GITHUB_OUTPUT"
-          echo "Version: ${VERSION_NAME} (${VERSION_CODE}) beta=${IS_BETA}"
+          echo "is_dev=${IS_DEV}" >> "$GITHUB_OUTPUT"
+          echo "Version: ${VERSION_NAME} (${VERSION_CODE}) beta=${IS_BETA} dev=${IS_DEV}"
 
       - name: Run unit tests
         run: |
@@ -87,6 +108,7 @@ jobs:
           for rule in \
             '-keep class com.lucas.tickhub.data.** { *; }' \
             '-keep class androidx.work.impl.** { *; }' \
+            '-keep class androidx.room.** { *; }' \
             '-keep class androidx.startup.** { *; }' \
             '-keep class * extends androidx.work.InputMerger { public <init>(); }' \
             '-keep class * extends androidx.work.ListenableWorker { *; }'; do
@@ -94,7 +116,7 @@ jobs:
           done
           echo "R8 keep rules present"
 
-      - name: Build signed release APK (R8)
+      - name: Build release APK (R8; dev-build aware)
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -103,28 +125,37 @@ jobs:
           KEYSTORE_TYPE: ${{ secrets.KEYSTORE_TYPE }}
           VERSION_NAME: ${{ steps.version.outputs.name }}
           VERSION_CODE: ${{ steps.version.outputs.code }}
+          IS_DEV: ${{ steps.version.outputs.is_dev }}
           GITHUB_CLIENT_ID: ${{ vars.GITHUB_CLIENT_ID }}
         run: |
           set -euo pipefail
           chmod +x ./gradlew
+          # tag push 用正式密钥；workflow_dispatch 加 -PtickhubDevBuild=true
+          # 让 release variant 使用 debug 签名，杜绝手动触发冒充正式签名。
           ./gradlew :app:assembleRelease \
             -PversionName="$VERSION_NAME" \
             -PversionCode="$VERSION_CODE" \
-            -PgithubClientId="$GITHUB_CLIENT_ID"
+            -PgithubClientId="$GITHUB_CLIENT_ID" \
+            -PtickhubDevBuild="$IS_DEV"
 
       - name: Rename APK
         env:
           VERSION_NAME: ${{ steps.version.outputs.name }}
+          IS_DEV: ${{ steps.version.outputs.is_dev }}
         run: |
           set -euo pipefail
           APK=$(find app/build/outputs/apk/release -name "*.apk" | head -1)
           if [ -z "$APK" ]; then echo "No APK produced"; exit 1; fi
           cp "$APK" "TickHub-v${VERSION_NAME}.apk"
           ls -lh "TickHub-v${VERSION_NAME}.apk"
+          if [ "$IS_DEV" = "true" ]; then
+            echo "DEV artifact (debug-signed; -dev in name): TickHub-v${VERSION_NAME}.apk"
+          fi
 
-      - name: Verify APK signature (release key, not debug)
+      - name: Verify APK signature (release key for tags, debug key for dev)
         env:
           VERSION_NAME: ${{ steps.version.outputs.name }}
+          IS_DEV: ${{ steps.version.outputs.is_dev }}
         run: |
           set -euo pipefail
           APK="TickHub-v${VERSION_NAME}.apk"
@@ -132,11 +163,19 @@ jobs:
           [ -n "$APKSIGNER" ] && [ -x "$APKSIGNER" ] || { echo "apksigner not found"; exit 1; }
           CERTS=$("$APKSIGNER" verify --print-certs "$APK")
           printf '%s\n' "$CERTS"
-          if printf '%s\n' "$CERTS" | grep -qi "CN=Android Debug"; then
-            echo "DEBUG-SIGNED RELEASE!"; exit 1
+          if [ "$IS_DEV" = "true" ]; then
+            # dev 路径刻意使用 debug 签名：校验它确实是 dev 包，防止误发布。
+            printf '%s\n' "$CERTS" | grep -qi "CN=Android Debug" || {
+              echo "DEV build must be debug-signed"; exit 1
+            }
+            echo "DEV build verified (debug-signed; not for release)"
+          else
+            if printf '%s\n' "$CERTS" | grep -qi "CN=Android Debug"; then
+              echo "DEBUG-SIGNED RELEASE!"; exit 1
+            fi
+            printf '%s\n' "$CERTS" | grep -q "Signer #1 certificate DN" || { echo "No signer certificate"; exit 1; }
+            echo "APK signature verified (release key)"
           fi
-          printf '%s\n' "$CERTS" | grep -q "Signer #1 certificate DN" || { echo "No signer certificate"; exit 1; }
-          echo "APK signature verified"
 
       - name: Prepare release notes
         if: startsWith(github.ref, 'refs/tags/')
@@ -192,13 +231,19 @@ jobs:
 
       - name: Create/Update GitHub Release
         if: startsWith(github.ref, 'refs/tags/')
+        # 仅此步骤提升为写权限，其余步骤保持 contents: read。
+        permissions:
+          contents: write
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           files: TickHub-v${{ steps.version.outputs.name }}.apk
           name: TickHub v${{ steps.version.outputs.name }}
           body_path: RELEASE_BODY.md
           prerelease: ${{ steps.version.outputs.is_beta == 'true' }}
-          make_latest: ${{ steps.version.outputs.is_beta == 'false' }}
+          # 重发同一 tag 时覆盖旧产物，避免残留旧签名 APK。
+          overwrite_files: true
+          # 不设置 make_latest：让 GitHub 按发布时间自动判断 latest，
+          # 避免后续打出的旧 stable tag 抢占最新标记。
 
       - name: Clean up signing keystore
         if: always()

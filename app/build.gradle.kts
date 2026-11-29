@@ -7,6 +7,13 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
+// 手动 workflow_dispatch 走 dev 路径：release variant 使用 debug 签名。
+// 正式签名密钥只用于 tag push，避免手动触发冒充正式发布。
+val isDevBuild = project.findProperty("tickhubDevBuild") == "true"
+if (isDevBuild) {
+    logger.lifecycle("TickHub DEV BUILD: release variant uses the DEBUG signing key (tickhubDevBuild=true)")
+}
+
 // Public OAuth client ID (GitHub CLI's official one) is bundled by default so
 // end users can sign in straight from the app with zero setup.
 // OAuth client IDs are public by design; no secret is embedded.
@@ -23,8 +30,12 @@ android {
         applicationId = "com.lucas.tickhub"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
-        // versionCode/versionName are injected by CI, with local fallback
-        versionCode = (project.findProperty("versionCode") as? String)?.toIntOrNull() ?: 1
+        // versionCode/versionName are injected by CI, with local fallback.
+        // 显式传入的 versionCode 必须能解析为十进制 Int，否则直接失败，
+        // 绝不静默回退到 1（会污染升级链路）。
+        versionCode = (project.findProperty("versionCode") as? String)?.let {
+            it.toIntOrNull() ?: throw GradleException("Invalid versionCode '$it': expected a decimal Int")
+        } ?: 1
         versionName = (project.findProperty("versionName") as? String) ?: "0.0.1-local"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -40,17 +51,14 @@ android {
 
     signingConfigs {
         create("release") {
-            val keystoreBase64 = System.getenv("KEYSTORE_BASE64")
-            if (!keystoreBase64.isNullOrBlank()) {
-                val ksFile = layout.buildDirectory.file("tickhub-release.p12").get().asFile
-                ksFile.parentFile.mkdirs()
-                ksFile.writeBytes(Base64.getDecoder().decode(keystoreBase64))
-                storeFile = ksFile
-                storePassword = System.getenv("KEYSTORE_PASSWORD") ?: ""
-                keyAlias = System.getenv("KEY_ALIAS") ?: "tickhub"
-                keyPassword = System.getenv("KEY_PASSWORD") ?: ""
-                storeType = System.getenv("KEYSTORE_TYPE")?.takeIf { it.isNotBlank() } ?: "PKCS12"
-            }
+            // 只记录路径，不在配置阶段解码写盘。真正的 writeBytes 推迟到签名
+            // 产物任务执行前（见 prepareReleaseKeystore），这样 ./gradlew test
+            // 等普通调用不会落盘，也不会被非法 base64 阻断。
+            storeFile = layout.buildDirectory.file("tickhub-release.p12").get().asFile
+            storePassword = System.getenv("KEYSTORE_PASSWORD") ?: ""
+            keyAlias = System.getenv("KEY_ALIAS") ?: "tickhub"
+            keyPassword = System.getenv("KEY_PASSWORD") ?: ""
+            storeType = System.getenv("KEYSTORE_TYPE")?.takeIf { it.isNotBlank() } ?: "PKCS12"
         }
     }
 
@@ -65,14 +73,13 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            // Use release signing when the key is present. Missing key is checked
-            // at TASK EXECUTION time below (not here) so `./gradlew test` still
-            // configures fine without secrets.
-            // Never fall back to debug signing for a release variant.
-            signingConfig = if (!System.getenv("KEYSTORE_BASE64").isNullOrBlank()) {
-                signingConfigs.getByName("release")
+            // dev 构建用 debug 签名（产物仅供调试）；tag push 用正式密钥。
+            // 密钥缺失/非法的检查放在签名产物任务执行前（见下方），
+            // 让 `./gradlew test` 等非产物任务仍能正常配置与执行。
+            signingConfig = if (isDevBuild) {
+                signingConfigs.getByName("debug")
             } else {
-                null
+                signingConfigs.getByName("release")
             }
         }
     }
@@ -87,15 +94,33 @@ android {
     }
 }
 
-// Fail fast at task time: never produce a debug-signed APK from the release task —
-// it would break overwrite installs for existing users (signature mismatch).
-// Task-time (not configuration-time) so `./gradlew test` works without secrets.
-tasks.matching { it.name.contains("Release", ignoreCase = true) }.configureEach {
-    doFirst {
-        if (System.getenv("KEYSTORE_BASE64").isNullOrBlank()) {
+// keystore 解码只发生在真正签名产物前：dev 构建跳过（用 debug 签名），
+// 普通 Gradle 调用（test / lint / testReleaseUnitTest 等）不写文件、不要求密钥。
+val prepareReleaseKeystore = tasks.register("prepareReleaseKeystore") {
+    onlyIf { !isDevBuild }
+    doLast {
+        val keystoreBase64 = System.getenv("KEYSTORE_BASE64")
+        if (keystoreBase64.isNullOrBlank()) {
             throw GradleException("KEYSTORE_BASE64 missing: release artifact requires the signing key")
         }
+        val ksFile = layout.buildDirectory.file("tickhub-release.p12").get().asFile
+        ksFile.parentFile.mkdirs()
+        val decoded = try {
+            Base64.getDecoder().decode(keystoreBase64)
+        } catch (e: IllegalArgumentException) {
+            throw GradleException("KEYSTORE_BASE64 is not valid base64", e)
+        }
+        ksFile.writeBytes(decoded)
     }
+}
+
+// 只守 assembleRelease / bundleRelease 两个产物任务（及其签名打包任务
+// packageRelease：签名在它内部完成，必须在它执行前把 keystore 落盘）。
+// testReleaseUnitTest 等非产物任务不参与签名，不得要求 KEYSTORE_BASE64。
+tasks.matching {
+    it.name == "assembleRelease" || it.name == "bundleRelease" || it.name == "packageRelease"
+}.configureEach {
+    dependsOn(prepareReleaseKeystore)
 }
 
 dependencies {

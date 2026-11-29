@@ -20,6 +20,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import java.time.LocalDateTime
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.resume
 
 /**
@@ -41,6 +42,11 @@ class DispatchEngine(
 
     companion object {
         const val RETRY_DELAY_MS = DispatchPolicy.RETRY_DELAY_MS
+
+        /** 进程内正在补跑的规则标记。catchUpMissed 与串行链共用：多次 ON_RESUME
+         *  不能为同一规则并行启动多条链，否则各自从 depth=0 开始会绕过
+         *  MAX_SERIAL_CATCHUP。链结束或达上限时移除。 */
+        private val catchUpInProgress = ConcurrentHashMap.newKeySet<String>()
     }
 
     suspend fun markRunning(ruleId: String, startAt: Long) = repository.markRunning(ruleId, startAt)
@@ -70,6 +76,13 @@ class DispatchEngine(
                 DispatchPolicy.CatchUpAction.DISPATCH_MAKEUP ->
                     AppLogger.w("Engine", "catchUp MAKEUP rule=${rule.id.take(8)} due=$dueAt base=$base")
             }
+            // 进程内互斥：同一规则只允许一条补跑链。add 是原子的，避免两次
+            // ON_RESUME 并发进来都为该规则入队一条从 depth=0 开始的链，
+            // 从而绕过 MAX_SERIAL_CATCHUP 的刷屏/耗电上限。
+            if (!catchUpInProgress.add(rule.id)) {
+                AppLogger.w("Engine", "catchUp already in progress rule=${rule.id.take(8)} -> skip")
+                continue
+            }
             DispatchWorker.enqueue(context, rule.id, base, isMakeup = true)
             count++
         }
@@ -78,6 +91,24 @@ class DispatchEngine(
 
     /** Execute a rule dispatch. Returns the resulting status. */
     suspend fun execute(ruleId: String, isMakeup: Boolean, plannedAt: Long, advance: Boolean = true, chainDepth: Int = 0): TriggerStatus {
+        // 补跑链（catchUpMissed / 迟到普通槽 / retry 闹钟）占用进程内标记，
+        // catchUpMissed 看到标记就不会再为同一规则另起一条链。
+        if (isMakeup && chainDepth == 0) catchUpInProgress.add(ruleId)
+        var chainContinues = false
+        return try {
+            executeImpl(ruleId, isMakeup, plannedAt, advance, chainDepth) { chainContinues = true }
+        } finally {
+            // 链要么已入队下一槽（保留标记），要么在此结束：成功、失败、
+            // 提前返回、达上限都要释放，否则会永久挡住后续 catchUp。
+            if (isMakeup && !chainContinues) catchUpInProgress.remove(ruleId)
+        }
+    }
+
+    /** 真正的执行体；[onChainContinues] 只在成功入队下一补跑槽时回调。 */
+    private suspend fun executeImpl(
+        ruleId: String, isMakeup: Boolean, plannedAt: Long,
+        advance: Boolean, chainDepth: Int, onChainContinues: () -> Unit
+    ): TriggerStatus {
         val rule = repository.getRuleOnce(ruleId)
         if (rule == null) {
             AppLogger.e("Engine", "rule not found: ${ruleId.take(8)}")
@@ -98,6 +129,8 @@ class DispatchEngine(
         val recentAutoSuccess = repository.getLogsOnce().any {
             it.ruleId == ruleId && !it.isManual && !it.isMakeup &&
                 (it.status == TriggerStatus.SUCCESS || it.status == TriggerStatus.MAKEUP) &&
+                // 只抑制同一槽的重复 alarm：不同槽的成功日志不能吞掉本次调度。
+                it.plannedAt == plannedAt &&
                 (it.firedAt ?: 0L) > System.currentTimeMillis() - 20_000L
         }
         // Dedupe ONLY automatic scheduled runs. A manual "trigger now" must
@@ -193,6 +226,9 @@ class DispatchEngine(
         val ref = repository.getSnapshotOnce().repos.firstOrNull { it.fullName == rule.repoFullName }?.defaultBranch?.takeIf { it.isNotBlank() } ?: "main"
 
         // dispatch every selected workflow (concurrently via coroutines), all must succeed
+        // 响应丢失探测的时间锚点：必须在 POST 之前记录，且所有重试共用同一锚点，
+        // 这样上一次尝试真正创建的 run 仍可被识别，而更早的旧 run 不会被误判。
+        val attemptStart = System.currentTimeMillis()
         data class WfResult(val wfId: Long, val success: Boolean, val httpCode: Int?, val error: String?)
         val results = kotlinx.coroutines.coroutineScope {
             workflowIds.map { wfId ->
@@ -234,7 +270,16 @@ class DispatchEngine(
                                         val t = runCatching {
                                             java.time.Instant.parse(run.createdAt).toEpochMilli()
                                         }.getOrNull() ?: 0L
-                                        t > System.currentTimeMillis() - 120_000L
+                                        // 120 秒窗口以 attemptStart（POST 起点）为锚点，
+                                        // 而不是 now；并收紧到 POST 前后极小偏差内：
+                                        // 只有本次 POST 附近创建的 run 才算成功，
+                                        // 上一次触发/其它槽留下的旧 run 一律不算。
+                                        val withinWindow = t >= attemptStart - 120_000L &&
+                                            t <= System.currentTimeMillis() + 120_000L
+                                        // 容忍服务端/设备时钟偏差，但不接受明显早于本次
+                                        // POST 的 run（原先 120s 窗口太宽，会吞掉真实错误）。
+                                        val nearThisPost = t >= attemptStart - 10_000L
+                                        withinWindow && nearThisPost
                                     }
                                     if (alreadyFired) {
                                         AppLogger.w("Engine", "dispatch wfId=$wfId response lost but run exists -> treat as SUCCESS, no retry")
@@ -242,6 +287,8 @@ class DispatchEngine(
                                         lastCode = 204
                                         break
                                     }
+                                    // 探测失败（查询失败或没有本次 POST 的新 run）时不动
+                                    // lastError：保留 POST 的原始错误继续按原错误重试。
                                     delay(delays[attempt])
                                 }
                             }
@@ -320,6 +367,9 @@ class DispatchEngine(
                 if (chainDepth < DispatchPolicy.MAX_SERIAL_CATCHUP - 1) {
                     AppLogger.w("Engine", "catchUp chain rule=${rule.id.take(8)} nextOverdue=$nextBase (depth=$chainDepth)")
                     DispatchWorker.enqueue(context, rule.id, nextBase, isMakeup = true, chainDepth = chainDepth + 1)
+                    // 标记保留到下一槽结束；达上限/下一槽不再 overdue 时由
+                    // execute 的 finally 释放，避免多次 ON_RESUME 叠加新链。
+                    onChainContinues()
                 } else {
                     AppLogger.w("Engine", "catchUp chain capped rule=${rule.id.take(8)} at depth=$chainDepth")
                 }
@@ -430,11 +480,10 @@ class DispatchEngine(
         // Manual trigger (advance=false) must not arm a NEW retry alarm, but
         // must also not ERASE an existing pending retry (see above).
         if (!advance) {
+            // 同另外三处手动分支：只保留 lastFiredAt，绝不把取自 rule 的旧快照
+            // 写回，否则会覆盖并发自动 Worker 已提交的调度/重试状态。
             return com.lucas.tickhub.repository.DispatchTransition(
-                nextFireAt = rule.nextFireAt, effectiveFireAt = rule.effectiveFireAt,
-                lastFiredAt = rule.lastFiredAt,
-                retryAt = rule.retryAt, retryPlannedAt = rule.retryPlannedAt,
-                retryFailedWfIds = rule.retryFailedWfIds
+                preserveState = true, lastFiredAt = rule.lastFiredAt
             )
         }
         // Failure: retry ONLY the failed workflows of the same slot.
@@ -539,7 +588,12 @@ class DispatchEngine(
             com.lucas.tickhub.repository.DispatchTransition(
                 preserveState = true, lastFiredAt = rule.lastFiredAt
             )
-        } else buildRetryTransition(rule, plannedAt, rule.retryFailedWfIds)
+        } else {
+            // rule.retryFailedWfIds 只是槽快照，异常可能发生在并发提交之后，
+            // 用它重试会漏掉本该失败的其它工作流。异常路径不掌握本次实际
+            // 失败子集，传空列表让策略回退到该槽完整的工作流集合。
+            buildRetryTransition(rule, plannedAt, emptyList())
+        }
         val updated = repository.commitDispatchOutcome(log, false, ruleId, transition)
         updated?.let { postCommitSchedule(it, transition) }
     }

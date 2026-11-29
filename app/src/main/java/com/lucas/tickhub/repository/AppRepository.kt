@@ -367,8 +367,13 @@ class AppRepository(private val context: Context, private val api: GitHubApi) {
     // execution (minutes), not just the few seconds of the HTTP dispatch.
     val runningExecutions: Flow<Map<String, Long>> = context.dataStore.data.map { prefs ->
         val raw = prefs[runningKey]
+        // 进程死亡可能留下永不清除的 runningKey；超过 30 分钟的旧条目视为陈旧，
+        // 不再让 UI 永久转圈（磁盘上由 markDone / 下次写入自然收敛）。
+        val staleBefore = System.currentTimeMillis() - 30 * 60_000L
         val result = (if (raw.isNullOrBlank()) emptyMap<String, Long>()
-        else try { json.decodeFromString<Map<String, Long>>(raw) } catch (e: Exception) { emptyMap() }).toMutableMap()
+        else try { json.decodeFromString<Map<String, Long>>(raw) } catch (e: Exception) { emptyMap() })
+            .filterValues { it >= staleBefore }
+            .toMutableMap()
 
         // merge in every log whose GitHub run is still executing
         readLogs(prefs).filter { it.tracking }.forEach { log ->
@@ -547,6 +552,7 @@ class AppRepository(private val context: Context, private val api: GitHubApi) {
         context.dataStore.edit { p ->
             listOf(
                 tokenUserKey, avatarKey, snapshotKey, rulesKey, logsKey,
+                snapshotBackupKey, rulesBackupKey, logsBackupKey, // 损坏备份也属于前账户数据
                 lastScanKey, runningKey
             ).forEach { p.remove(it) }
             listOf("repos", "rules", "logs").forEach { p.remove(orderKey(it)) }
@@ -567,12 +573,11 @@ class AppRepository(private val context: Context, private val api: GitHubApi) {
             prefs[snapshotKey] = json.encodeToString(current.copy(workflows = workflows, repos = repos))
 
             // when unchecking a workflow, drop rules that would have no workflow left
+            // and trim the surviving rules' workflowIds/names so a cancelled workflow
+            // is never dispatched by a still-valid rule.
             if (!selected) {
                 val selectedIds = workflows.filter { it.selected }.map { it.id }.toSet()
-                val kept = readRules(prefs).filter { rule ->
-                    rule.resolvedWorkflowIds().any { selectedIds.contains(it) }
-                }
-                prefs[rulesKey] = json.encodeToString(kept)
+                prefs[rulesKey] = json.encodeToString(pruneRulesToSurvivingWorkflows(prefs, selectedIds))
             }
         }
     }
@@ -591,10 +596,7 @@ class AppRepository(private val context: Context, private val api: GitHubApi) {
             prefs[snapshotKey] = json.encodeToString(updated)
             if (!managed) {
                 val selectedIds = updated.workflows.filter { it.selected }.map { it.id }.toSet()
-                val kept = readRules(prefs).filter { rule ->
-                    rule.resolvedWorkflowIds().any { selectedIds.contains(it) }
-                }
-                prefs[rulesKey] = json.encodeToString(kept)
+                prefs[rulesKey] = json.encodeToString(pruneRulesToSurvivingWorkflows(prefs, selectedIds))
             }
         }
     }

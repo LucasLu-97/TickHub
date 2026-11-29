@@ -2,6 +2,7 @@ package com.lucas.tickhub.ui
 import com.lucas.tickhub.di.AppGraph
 
 import android.app.Application
+import android.widget.Toast
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.lucas.tickhub.network.ApiResult
@@ -98,9 +99,18 @@ class AuthViewModel(app: Application) : AndroidViewModel(app) {
                             c.setLogin(LoginUiState(
                                 isLoggedIn = true,
                                 status = "登录成功：" + loginName,
-                                statusKey = if (persisted) "登录成功：{0}" else "登录成功：{0}（安全存储不可用，重启后需重新登录）",
+                                statusKey = if (persisted) "登录成功：{0}" else null,
                                 statusArgs = listOf(loginName)
                             ))
+                            if (!persisted) {
+                                // statusKey 会被 UI 立即消费清除，降级提示改用一次性 Toast，
+                                // 避免用户以为 token 已持久保存。
+                                Toast.makeText(
+                                    getApplication(),
+                                    com.lucas.tickhub.util.L10n.tNow("安全存储不可用，重启后需重新登录"),
+                                    Toast.LENGTH_LONG
+                                ).show()
+                            }
                             return
                         }
                         TokenPoll.Pending -> {
@@ -109,7 +119,7 @@ class AuthViewModel(app: Application) : AndroidViewModel(app) {
                                 c.updateLogin { it.copy(status = "正在确认授权结果，请稍候…") }
                             }
                         }
-                        TokenPoll.SlowDown -> currentInterval += 5
+                        TokenPoll.SlowDown -> currentInterval = (currentInterval + 5).coerceAtMost(60)
                         TokenPoll.NetworkError -> {
                             consecutiveNetworkErrors++
                             AppLogger.d("Auth", "poll network unreachable (#$consecutiveNetworkErrors), retrying")
@@ -119,18 +129,33 @@ class AuthViewModel(app: Application) : AndroidViewModel(app) {
                             ) }
                         }
                         TokenPoll.Expired -> {
-                            c.updateLogin { it.copy(error = "设备码已过期，请重新发起", loading = false) }
+                            terminalError("设备码已过期，请重新发起")
                             return
                         }
                         TokenPoll.Denied -> {
-                            c.updateLogin { it.copy(error = "你拒绝了授权", loading = false) }
+                            terminalError("你拒绝了授权")
                             return
                         }
                     }
                 }
             }
         }
-        c.updateLogin { it.copy(error = "授权超时，请重试", loading = false) }
+        terminalError("授权超时，请重试")
+    }
+
+    /** 轮询终态：错误提示独占屏幕，设备码卡片不再与错误同时显示。 */
+    private fun terminalError(message: String) {
+        c.updateLogin {
+            it.copy(
+                userCode = null,
+                verificationUri = null,
+                status = "",
+                error = message,
+                loading = false,
+                errorKey = null,
+                errorArgs = emptyList()
+            )
+        }
     }
 
     fun logout() = c.logout()

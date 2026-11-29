@@ -163,9 +163,11 @@ data class GhRunList(
 
 @Serializable
 data class DeviceCodeResponse(
-    @SerialName("device_code") val deviceCode: String,
-    @SerialName("user_code") val userCode: String,
-    @SerialName("verification_uri") val verificationUri: String,
+    // GitHub 的失败响应只有 error/error_description：给三个字段默认值，
+    // 让错误响应也能反序列化并走到 requestDeviceCode 的 error 分支。
+    @SerialName("device_code") val deviceCode: String = "",
+    @SerialName("user_code") val userCode: String = "",
+    @SerialName("verification_uri") val verificationUri: String = "",
     @SerialName("expires_in") val expiresIn: Int = 900,
     val interval: Int = 5,
     @SerialName("error") val error: String? = null,

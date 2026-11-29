@@ -10,7 +10,6 @@ import com.lucas.tickhub.network.GitHubApi
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.Json
 import java.time.LocalDate
-import java.util.concurrent.ConcurrentHashMap
 
 private val Context.holidayDataStore by preferencesDataStore(name = "tickhub_holidays")
 /** Persist all fetched years as one JSON array so current+next year can coexist. */
@@ -29,11 +28,6 @@ private val KEY_HOLIDAY_FETCHED_FOR = stringPreferencesKey("holiday_fetched_year
 object HolidayCalendar {
 
     private val json = Json { ignoreUnknownKeys = true }
-    // Per-year atomic cache: computeNextFire loads four years and these loads
-    // can overlap. A whole-Map replacement could lose another year's entry;
-    // ConcurrentHashMap.put is atomic per year.
-    private val cache = ConcurrentHashMap<Int, HolidayYearData>()
-
 
     private suspend fun readAll(context: Context): MutableList<HolidayYearData> {
         val raw = context.holidayDataStore.data.first()[KEY_HOLIDAY_DATA]
@@ -45,15 +39,13 @@ object HolidayCalendar {
         }
     }
 
+    /** 每次都从 DataStore 读，不保留内存缓存：refresh 写入后 load 立即看到新值，
+     *  彻底消除 refresh/load 的缓存竞态，无需额外加锁。 */
     suspend fun load(context: Context, year: Int): HolidayYearData {
-        cache[year]?.let { return it }
-        val all = readAll(context)
-        val found = all.firstOrNull { it.year == year }
+        val found = readAll(context).firstOrNull { it.year == year }
         // No bundled fallback: holiday data only exists after the user opts in
         // and a refresh succeeds. Without it the rule probes instead of guessing.
-        val data = found ?: HolidayYearData(year, emptyList())
-        cache[year] = data
-        return data
+        return found ?: HolidayYearData(year, emptyList())
     }
 
     /** Result of a holiday-data refresh, surfaced to the user via notification. */
@@ -111,7 +103,7 @@ object HolidayCalendar {
                 p[KEY_HOLIDAY_DATA] = json.encodeToString(pruned)
                 p[KEY_HOLIDAY_FETCHED_FOR] = newFetched
             }
-            cache.clear() // force reload next time
+            // 无内存缓存：写盘后下一次 load 自然读到最新数据。
         }
         // ok = at least the CURRENT year has usable data (next year may be unpublished
         // until mid-December — that alone is not a failure worth notifying).

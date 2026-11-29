@@ -64,12 +64,18 @@ fun ReposScreen(vm: RepoViewModel) {
     }
     val lazyListState = androidx.compose.foundation.lazy.rememberLazyListState()
     val reorderState = sh.calvin.reorderable.rememberReorderableLazyListState(lazyListState) { from, to ->
-        // header occupies index 0
-        repos = repos.toMutableList().apply {
-            add(to.index - 1, removeAt(from.index - 1))
+        // header 占据 index 0；拖到 header 上时 to.index - 1 = -1 会崩溃，直接跳过
+        if (to.index != 0 && from.index != 0 && repos.isNotEmpty()) {
+            val source = (from.index - 1).coerceIn(0, repos.lastIndex)
+            val target = (to.index - 1).coerceIn(0, repos.lastIndex)
+            if (source != target) {
+                repos = repos.toMutableList().apply {
+                    add(target, removeAt(source))
+                }
+                haptic() // tick as the dragged card passes another card
+                vm.saveOrder("repos", repos.map { it.id.toString() })
+            }
         }
-        haptic() // tick as the dragged card passes another card
-        vm.saveOrder("repos", repos.map { it.id.toString() })
     }
 
     confirmWf?.let { (fullName, wf) ->

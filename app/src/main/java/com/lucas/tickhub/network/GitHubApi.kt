@@ -260,7 +260,11 @@ class GitHubApi {
                     // GitHub returns 204 (older) or 200 with run info (newer)
                     ApiResult.Success(response.code)
                 } else {
-                    ApiResult.Error(parseMessage(raw) ?: "HTTP ${response.code}", response.code)
+                    ApiResult.Error(
+                        parseMessage(raw) ?: "HTTP ${response.code}",
+                        response.code,
+                        isRateLimited(response, raw)
+                    )
                 }
             }
         } catch (e: IOException) {
@@ -308,9 +312,11 @@ class GitHubApi {
             client.newCall(req).execute().use { response ->
                 val raw = response.body?.string().orEmpty()
                 if (!response.isSuccessful) {
-                    val limited = response.code == 429 ||
-                        (response.code == 403 && response.header("X-RateLimit-Remaining") == "0")
-                    ApiResult.Error(parseMessage(raw) ?: "HTTP ${response.code}", response.code, limited)
+                    ApiResult.Error(
+                        parseMessage(raw) ?: "HTTP ${response.code}",
+                        response.code,
+                        isRateLimited(response, raw)
+                    )
                 } else {
                     parse<T>(raw)
                 }
@@ -328,6 +334,18 @@ class GitHubApi {
         } catch (e: IllegalArgumentException) {
             ApiResult.Error("解析响应失败：${e.message}", errorKey = "解析响应失败：{0}", errorArgs = listOf(e.message.orEmpty()))
         }
+    }
+
+    /** 403 可能是权限错误，也可能是主/二级限流：只有明确的限流信号才标记为限流，
+     *  否则普通权限错误会被误报成“访问频率受限，请稍后再试”。 */
+    private fun isRateLimited(response: Response, raw: String): Boolean {
+        if (response.code == 429) return true
+        if (response.code != 403) return false
+        if (response.header("X-RateLimit-Remaining") == "0") return true
+        if (!response.header("Retry-After").isNullOrBlank()) return true
+        val message = parseMessage(raw).orEmpty()
+        return message.contains("secondary rate limit", ignoreCase = true) ||
+            message.contains("rate limit exceeded", ignoreCase = true)
     }
 
     private fun parseMessage(raw: String): String? = try {

@@ -5,6 +5,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -74,17 +76,15 @@ fun LoginScreen(state: LoginUiState, vm: AuthViewModel, configured: Boolean) {
             return@Column
         }
 
-        if (state.userCode == null && state.error == null) {
-            Button(onClick = { vm.startDeviceFlow() }, enabled = !state.loading) {
-                if (state.loading) {
-                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                    Spacer(Modifier.padding(4.dp))
-                }
-                Text(if (state.loading) t("正在请求设备码…") else t("用 GitHub 登录"))
-            }
-        }
-
-        state.userCode?.let { code ->
+        // status 与 error 互斥渲染：终态只保留一个重试入口
+        val errorText = state.errorKey?.let { tFormat(it, state.errorArgs) } ?: state.error?.let { t(it) }
+        if (errorText != null) {
+            Spacer(Modifier.height(16.dp))
+            Text(errorText, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
+            Spacer(Modifier.height(8.dp))
+            Button(onClick = { vm.startDeviceFlow() }) { Text(t("重试")) }
+        } else if (state.userCode != null) {
+            val code = state.userCode!!
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(t("在浏览器输入此设备码"), style = MaterialTheme.typography.titleMedium)
@@ -97,24 +97,43 @@ fun LoginScreen(state: LoginUiState, vm: AuthViewModel, configured: Boolean) {
                     Spacer(Modifier.height(12.dp))
                     OutlinedButton(onClick = {
                         copyToClipboard(context, code)
-                        Toast.makeText(context, L10n.tNow("设备码已复制"), Toast.LENGTH_SHORT).show()
+                        // Android 13+ 系统自带复制成功提示，跳过应用 Toast 避免双重提示
+                        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+                            Toast.makeText(context, L10n.tNow("设备码已复制"), Toast.LENGTH_SHORT).show()
+                        }
                     }) {
                         Text(t("复制设备码"))
                     }
                     Spacer(Modifier.height(12.dp))
-                    Button(onClick = { openBrowser(context, state.verificationUri ?: "https://github.com/login/device") }) {
+                    Button(onClick = {
+                        val uri = state.verificationUri ?: "https://github.com/login/device"
+                        if (!openBrowser(context, uri)) {
+                            Toast.makeText(context, L10n.tNow("未找到浏览器，请手动访问 github.com/login/device"), Toast.LENGTH_LONG).show()
+                        }
+                    }) {
                         Text(t("打开 GitHub 授权页面"))
                     }
-                    Spacer(Modifier.height(12.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                        Spacer(Modifier.padding(8.dp))
+                    Spacer(Modifier.height(8.dp))
+                    // 浏览器打不开时，用户可手动复制此地址访问
+                    SelectionContainer {
                         Text(
-                            if (state.statusKey != null) tFormat(state.statusKey!!, state.statusArgs) else t(state.status),
+                            t("授权地址：") + (state.verificationUri ?: "https://github.com/login/device"),
                             style = MaterialTheme.typography.bodySmall,
                             textAlign = TextAlign.Center,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    val statusText = if (state.statusKey != null) tFormat(state.statusKey!!, state.statusArgs) else t(state.status)
+                    if (state.loading) {
+                        // 轮询 spinner 只在 loading=true 时显示
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                            Spacer(Modifier.padding(8.dp))
+                            Text(statusText, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    } else if (statusText.isNotBlank()) {
+                        Text(statusText, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Spacer(Modifier.height(8.dp))
                     Text(
@@ -127,22 +146,22 @@ fun LoginScreen(state: LoginUiState, vm: AuthViewModel, configured: Boolean) {
             }
             Spacer(Modifier.height(12.dp))
             OutlinedButton(onClick = { vm.startDeviceFlow() }) { Text(t("重新获取设备码")) }
-        }
-
-        (state.errorKey?.let { tFormat(it, state.errorArgs) } ?: state.error?.let { t(it) })?.let { err ->
-            Spacer(Modifier.height(16.dp))
-            Text(err, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
-            Spacer(Modifier.height(8.dp))
-            Button(onClick = { vm.startDeviceFlow() }) { Text(t("重试")) }
+        } else {
+            Button(onClick = { vm.startDeviceFlow() }, enabled = !state.loading) {
+                if (state.loading) {
+                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                    Spacer(Modifier.padding(4.dp))
+                }
+                Text(if (state.loading) t("正在请求设备码…") else t("用 GitHub 登录"))
+            }
         }
     }
 }
 
-private fun openBrowser(context: Context, url: String) {
-    runCatching {
-        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-    }
-}
+private fun openBrowser(context: Context, url: String): Boolean = runCatching {
+    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    true
+}.getOrDefault(false)
 
 private fun copyToClipboard(context: Context, text: String) {
     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager

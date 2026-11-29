@@ -10,6 +10,9 @@ import com.lucas.tickhub.domain.RuleEngine
 import com.lucas.tickhub.scheduler.DispatchWorker
 import com.lucas.tickhub.util.AppLogger
 import java.time.LocalDateTime
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
@@ -17,6 +20,10 @@ import kotlinx.coroutines.launch
 class RuleViewModel(app: Application) : AndroidViewModel(app) {
 
     private val c = AppGraph.get(app)
+
+    // 按 ruleId 去重：手动触发的 unique work 名含 plannedAt，双击会生成两个不同
+    // 名字的 WorkRequest，WorkManager 的 KEEP 策略挡不住，用 CAS + 冷却窗口兜住。
+    private val triggerBusy = ConcurrentHashMap<String, AtomicBoolean>()
 
     val rules get() = c.rules
     val snapshot get() = c.snapshot
@@ -81,7 +88,13 @@ class RuleViewModel(app: Application) : AndroidViewModel(app) {
     /** Manually trigger a rule now: log + track, but do NOT advance/reschedule the
      *  user's planned slot (a manual test or extra check-in must not consume it). */
     fun triggerNow(rule: Rule) {
+        val busy = triggerBusy.computeIfAbsent(rule.id) { AtomicBoolean(false) }
+        if (!busy.compareAndSet(false, true)) return // 同一 rule 的重复点击直接丢弃
         DispatchWorker.enqueue(getApplication(), rule.id, System.currentTimeMillis(), isMakeup = false, advance = false)
+        viewModelScope.launch {
+            delay(800L) // 冷却窗口：窗口结束前同一 rule 不再接受触发
+            busy.set(false)
+        }
     }
 
     fun saveOrder(kind: String, ids: List<String>) {
