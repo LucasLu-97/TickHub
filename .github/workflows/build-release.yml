@@ -146,6 +146,18 @@ jobs:
           IS_BETA: ${{ steps.version.outputs.is_beta }}
         run: |
           set -euo pipefail
+          # Every published version must have a CHANGELOG section. Beta tags
+          # reuse the corresponding base version's section.
+          CHANGELOG_VERSION="${VERSION_NAME%%-*}"
+          CHANGELOG_SECTION=$(awk -v ver="$CHANGELOG_VERSION" '
+            index($0, "## [" ver "]") == 1 { found=1; print; next }
+            found && /^## / { exit }
+            found { print }
+          ' CHANGELOG.md)
+          [ -n "$CHANGELOG_SECTION" ] || {
+            echo "Missing CHANGELOG.md section for v${CHANGELOG_VERSION}"; exit 1
+          }
+
           if [ "$IS_BETA" = "true" ]; then
             cat > RELEASE_BODY.md <<EOF
           TickHub Android 测试版构建（由 Actions 自动签名产出）。
@@ -172,6 +184,11 @@ jobs:
           > 国产 ROM 请务必开启自启动 + 电池无限制 + 精确闹钟，否则后台定时可能失效。
           EOF
           fi
+
+          # Append via printf so backticks or dollar signs in CHANGELOG.md are
+          # never interpreted by the shell.
+          printf '\n## 更新日志\n\n' >> RELEASE_BODY.md
+          printf '%s\n' "$CHANGELOG_SECTION" >> RELEASE_BODY.md
 
       - name: Create/Update GitHub Release
         if: startsWith(github.ref, 'refs/tags/')

@@ -46,7 +46,7 @@ on:
 
 ### 2. 安装 APK
 
-到 [Releases](https://github.com/LucasLu-97/TickHub/releases) 下载最新版本，需要 Android 8.0 以上。
+到 [Releases](https://github.com/LucasLu-97/TickHub/releases) 下载最新版本，需要 Android 8.0 以上。各版本改动见 [CHANGELOG.md](CHANGELOG.md)。
 
 ### 3. 登录 GitHub
 

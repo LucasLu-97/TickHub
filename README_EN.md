@@ -46,7 +46,7 @@ Check all workflow files in this GitHub repository, disable on.schedule (includi
 
 ### 2. Install the APK
 
-Download the latest build from [Releases](https://github.com/LucasLu-97/TickHub/releases). Android 8.0 or newer is required.
+Download the latest build from [Releases](https://github.com/LucasLu-97/TickHub/releases). Android 8.0 or newer is required. See [CHANGELOG.md](CHANGELOG.md) for version history.
 
 ### 3. Sign in with GitHub
 
