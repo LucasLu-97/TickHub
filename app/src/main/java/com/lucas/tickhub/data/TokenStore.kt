@@ -9,25 +9,34 @@ import androidx.security.crypto.MasterKey
  * Stores the OAuth access token encrypted at rest using Android Keystore-backed
  * EncryptedSharedPreferences. Never log or expose the token.
  *
- * If Keystore is unavailable (device migration / corrupted keys), degrades to a
- * transient in-memory token: never persists in plaintext, never crashes. The user
- * is simply asked to sign in again on next launch.
+ * If Keystore becomes unavailable at any point (device migration / corrupted
+ * keys / locked keyguard), degrades to a transient in-memory token: never
+ * persists in plaintext, never crashes. The user is asked to sign in again on
+ * next launch.
  */
 class TokenStore(context: Context) {
 
     init { prefsFor(context) } // eagerly initialise the process-wide prefs once
 
-    fun getToken(): String? =
-        (sharedPrefs?.getString(KEY_TOKEN, null) ?: transientToken)?.takeIf { it.isNotBlank() }
+    fun getToken(): String? {
+        val stored = runCatching { sharedPrefs?.getString(KEY_TOKEN, null) }
+            .getOrElse { demote(); null }
+        return (stored ?: transientToken)?.takeIf { it.isNotBlank() }
+    }
 
     /** Returns true if the token was securely persisted; false means Keystore is
      *  unavailable and the token lives only in process memory (lost on restart). */
     fun saveToken(token: String): Boolean {
         val p = sharedPrefs
-        return if (p != null) {
+        if (p == null) {
+            transientToken = token
+            return false
+        }
+        return try {
             p.edit().putString(KEY_TOKEN, token).apply()
             true
-        } else {
+        } catch (e: Exception) {
+            demote()
             transientToken = token
             false
         }
@@ -35,8 +44,14 @@ class TokenStore(context: Context) {
 
     /** Synchronous clear — guarantees the token is gone before logout returns. */
     fun clearSync() {
-        sharedPrefs?.edit()?.remove(KEY_TOKEN)?.commit()
-        transientToken = null
+        try {
+            sharedPrefs?.edit()?.remove(KEY_TOKEN)?.commit()
+        } catch (e: Exception) {
+            demote()
+        } finally {
+            // Must happen even if the Keystore write threw.
+            transientToken = null
+        }
     }
 
     companion object {
@@ -57,6 +72,14 @@ class TokenStore(context: Context) {
         @Volatile
         private var transientToken: String? = null
 
+        private fun demote() {
+            // Once the encrypted prefs start throwing, stop using them for the
+            // rest of this process. cachedContext stays set so prefsFor() does
+            // not keep retrying an expensive, failing MasterKey build.
+            sharedPrefs = null
+            android.util.Log.e("TokenStore", "Keystore unavailable at runtime, token will be transient")
+        }
+
         private fun prefsFor(context: Context): SharedPreferences? {
             cachedContext?.let { return sharedPrefs }
             return synchronized(prefsLock) {
@@ -75,8 +98,6 @@ class TokenStore(context: Context) {
                     android.util.Log.e("TokenStore", "Keystore unavailable, token will be transient", it)
                     null
                 }
-                // Publish sharedPrefs BEFORE cachedContext: readers gate on
-                // cachedContext, so once visible the prefs is guaranteed visible.
                 sharedPrefs = result
                 cachedContext = appCtx
                 result

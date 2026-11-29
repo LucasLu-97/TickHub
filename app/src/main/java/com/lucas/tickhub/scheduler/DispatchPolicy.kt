@@ -65,7 +65,10 @@ object DispatchPolicy {
     ): List<Long> {
         if (!isRetryOfSlot || failedWorkflowIds.isEmpty()) return allWorkflowIds
         val valid = failedWorkflowIds.filter { it in allWorkflowIds }
-        return valid.ifEmpty { allWorkflowIds }
+        // Stale ids (rule edited / workflow deleted) must not fall back to ALL
+        // workflows — that would re-dispatch already successful check-ins.
+        // Empty leads to the existing "advance directly" path in DispatchEngine.
+        return valid
     }
 
     /** Result of evaluating a rule during catch-up after app start / reboot. */

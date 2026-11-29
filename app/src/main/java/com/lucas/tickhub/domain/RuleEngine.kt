@@ -46,13 +46,19 @@ object RuleEngine {
     }
 
     /**
-     * LEGAL_WORKDAY needs calendar data for BOTH the current and next year: its
-     * scan reaches ~400 days ahead, and missing data there falls back to Mon-Fri
-     * (would check in on statutory holidays / skip make-up weekends). Probe in
-     * 30 days instead of using the fallback. WEEKDAYS never needs holiday data.
+     * LEGAL_WORKDAY needs current-year data; next-year data is only relevant
+     * once the scan can cross into that year (December). Probing all year just
+     * because next-year notices are not published yet would freeze the rule
+     * for ~11 months. WEEKDAYS never needs holiday data.
      */
-    fun workdayNeedsProbe(type: RuleType, currentYearHasData: Boolean, nextYearHasData: Boolean): Boolean =
-        type == RuleType.LEGAL_WORKDAY && (!currentYearHasData || !nextYearHasData)
+    fun workdayNeedsProbe(
+        type: RuleType,
+        currentYearHasData: Boolean,
+        nextYearHasData: Boolean,
+        monthValue: Int
+    ): Boolean =
+        type == RuleType.LEGAL_WORKDAY &&
+            (!currentYearHasData || (monthValue == 12 && !nextYearHasData))
 
     private val dateFormatter = DateTimeFormatter.ISO_LOCAL_DATE
 

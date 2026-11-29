@@ -1,6 +1,7 @@
 package com.lucas.tickhub.ui
 
 import com.lucas.tickhub.util.t
+import com.lucas.tickhub.util.tFormat
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -139,8 +140,9 @@ fun ReposScreen(vm: RepoViewModel) {
                             }
                         }
                         state.message?.let { Text(t(it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                        state.messageKey?.let { k -> Text(com.lucas.tickhub.util.L10n.tFormat(k, state.messageArgs), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                        state.error?.let { Text(t(it), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
+                        state.messageKey?.let { k -> Text(tFormat(k, state.messageArgs), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                        state.errorKey?.let { Text(tFormat(it, state.errorArgs), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
+                            ?: state.error?.let { Text(t(it), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
                         Text(
                             t("已纳管 ") + "${snapshot.workflows.count { it.selected }}" + t(" 个工作流 / ") + "${snapshot.repos.size}" + t(" 个仓库（下拉可刷新头像与纳管项）"),
                             style = MaterialTheme.typography.labelSmall,
@@ -222,7 +224,7 @@ private fun RepoCardContent(
                 )
             }
             Spacer(Modifier.padding(12.dp))
-            Text(t("全选"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(t("纳管"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.padding(4.dp))
             MiuixSwitch(checked = managed, onCheckedChange = { cardHaptic(); onManagedChange(it) }, description = t("纳管"))
         }

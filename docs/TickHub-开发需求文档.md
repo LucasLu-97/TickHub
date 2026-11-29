@@ -1,15 +1,15 @@
-# TickHub 1.0.0 设计文档
+# TickHub 1.0.1 设计文档
 
 | 项目 | 内容 |
 | --- | --- |
 | 项目 | TickHub，Android 端 GitHub Actions 定时任务调度中心 |
-| 版本 | 1.0.0 |
+| 版本 | 1.0.1 |
 | 仓库 | <https://github.com/LucasLu-97/TickHub> |
 | 包名 | `com.lucas.tickhub` |
 | 运行环境 | Android 8.0 / API 26 及以上 |
 | 技术栈 | Kotlin、Jetpack Compose、DataStore、WorkManager、OkHttp、kotlinx.serialization |
 | 发布形态 | GitHub Actions 自动签名 APK，通过 Releases 分发 |
-| 测试 | 51 个 JVM 单测，CI 全量执行 |
+| 测试 | 52 个 JVM 单测，CI 全量执行 |
 
 这份文档描述**当前系统如何工作**，面向接手开发、排障或二次修改的人。用户安装与使用说明以根目录 `README.md` / `README_EN.md` 为准。
 
@@ -279,7 +279,7 @@ AppUseCases              DispatchEngine / AlarmScheduler
 - 调试日志默认关闭，只有用户主动打开才写文件。
 - 节假日数据按需拉取并清理旧年份。
 - release 构建启用 R8 shrink 与资源裁剪，关闭混淆以保持堆栈可读。
-- 只保留 `arm64-v8a` ABI，减小 APK 体积。
+- 没有 native 依赖，只声明 `arm64-v8a` 作为统一的 ABI 过滤，避免将来意外打入多余架构。
 - 后台与 UI 共享同一套依赖实例，避免重复初始化。
 
 ---
@@ -288,8 +288,8 @@ AppUseCases              DispatchEngine / AlarmScheduler
 
 版本约定：
 
-- 对外版本：`1.0.0`
-- `versionCode`：`1000100`
+- 对外版本：`1.0.1`
+- `versionCode`：`1000200`
 - Android namespace 与 applicationId 均为 `com.lucas.tickhub`
 
 CI 工作流 `.github/workflows/build-release.yml`：
@@ -306,7 +306,7 @@ CI 工作流 `.github/workflows/build-release.yml`：
 发布正式版：
 
 ```bash
-git tag v1.0.0 && git push origin v1.0.0
+git tag v1.0.1 && git push origin v1.0.1
 ```
 
 手动触发 Actions 可产出测试 artifact。测试包版本号较低，安装前请先卸载当前版本。
@@ -315,7 +315,7 @@ git tag v1.0.0 && git push origin v1.0.0
 
 ```bash
 ./gradlew assembleRelease \
-  -PversionName=1.0.0 -PversionCode=1000100 \
+  -PversionName=1.0.1 -PversionCode=1000200 \
   -PgithubClientId=<你的 GitHub OAuth Client ID>
 ```
 
@@ -325,7 +325,7 @@ git tag v1.0.0 && git push origin v1.0.0
 
 ## 14. 测试
 
-JVM 单测共 51 个，分布在：
+JVM 单测共 52 个，分布在：
 
 - `RuleEngineTest.kt`：基础周期、多时段、漂移、一次性规则校验。
 - `RuleEngineHolidayTest.kt`：法定节假日/工作日、缺数据探测、跨年行为。

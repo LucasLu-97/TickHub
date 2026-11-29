@@ -22,6 +22,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -34,13 +35,24 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import com.lucas.tickhub.util.AppLogger
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun LogScreen(onBack: (() -> Unit)? = null) {
     val context = LocalContext.current
-    var logText by remember { mutableStateOf(AppLogger.readAll()) }
+    var logText by remember { mutableStateOf("") }
     val scroll = rememberScrollState()
+    // File IO must not run on the main thread during composition.
+    LaunchedEffect(Unit) { logText = withContext(Dispatchers.IO) { AppLogger.readAll() } }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    fun reloadLogs() {
+        scope.launch { logText = withContext(Dispatchers.IO) { AppLogger.readAll() } }
+    }
+    // Render only the tail of a long file; export/copy still uses the full text.
+    val visibleText = remember(logText) { logText.lines().takeLast(500).joinToString("\n") }
 
     androidx.compose.material3.Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -66,7 +78,7 @@ fun LogScreen(onBack: (() -> Unit)? = null) {
         Spacer(Modifier.height(12.dp))
 
         Row {
-            Button(onClick = { logText = AppLogger.readAll() }, modifier = Modifier.weight(1f).padding(end = 4.dp)) { Text(t("刷新")) }
+            Button(onClick = { reloadLogs() }, modifier = Modifier.weight(1f).padding(end = 4.dp)) { Text(t("刷新")) }
             OutlinedButton(onClick = {
                 copyToClipboard(context, logText)
                 Toast.makeText(context, com.lucas.tickhub.util.L10n.tNow("日志已复制，可粘贴发送"), Toast.LENGTH_SHORT).show()
@@ -77,14 +89,14 @@ fun LogScreen(onBack: (() -> Unit)? = null) {
             OutlinedButton(onClick = { shareLogFile(context) }, modifier = Modifier.weight(1f).padding(end = 4.dp)) { Text(t("分享日志文件")) }
             OutlinedButton(onClick = {
                 AppLogger.clear()
-                logText = AppLogger.readAll()
+                reloadLogs()
                 Toast.makeText(context, com.lucas.tickhub.util.L10n.tNow("已清空"), Toast.LENGTH_SHORT).show()
             }, modifier = Modifier.weight(1f).padding(start = 4.dp)) { Text(t("清空")) }
         }
         Spacer(Modifier.height(12.dp))
 
         Text(
-            logText,
+            visibleText,
             style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
             modifier = Modifier
                 .fillMaxWidth()

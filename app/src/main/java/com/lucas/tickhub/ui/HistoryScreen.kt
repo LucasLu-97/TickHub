@@ -1,6 +1,7 @@
 package com.lucas.tickhub.ui
 
 import com.lucas.tickhub.util.t
+import com.lucas.tickhub.util.tFormat
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -142,7 +143,7 @@ private fun LogCardContent(log: TriggerLog) {
             }
         }
         log.errorMessage?.let {
-            val shown = if (log.errorKey != null) com.lucas.tickhub.util.L10n.tFormat(log.errorKey!!, log.errorArgs) else com.lucas.tickhub.util.L10n.tNow(it)
+            val shown = if (log.errorKey != null) tFormat(log.errorKey!!, log.errorArgs) else t(it)
             Text(shown, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
         }
     }

@@ -10,6 +10,7 @@ import com.lucas.tickhub.network.GitHubApi
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.Json
 import java.time.LocalDate
+import java.util.concurrent.ConcurrentHashMap
 
 private val Context.holidayDataStore by preferencesDataStore(name = "tickhub_holidays")
 /** Persist all fetched years as one JSON array so current+next year can coexist. */
@@ -28,10 +29,10 @@ private val KEY_HOLIDAY_FETCHED_FOR = stringPreferencesKey("holiday_fetched_year
 object HolidayCalendar {
 
     private val json = Json { ignoreUnknownKeys = true }
-    // Atomic single-field cache (the old pair of @Volatile fields could be
-    // observed mid-update). Map also avoids the 4-year loop thrashing a
-    // single-slot cache during computeNextFire.
-    @Volatile private var cache: Map<Int, HolidayYearData> = emptyMap()
+    // Per-year atomic cache: computeNextFire loads four years and these loads
+    // can overlap. A whole-Map replacement could lose another year's entry;
+    // ConcurrentHashMap.put is atomic per year.
+    private val cache = ConcurrentHashMap<Int, HolidayYearData>()
 
 
     private suspend fun readAll(context: Context): MutableList<HolidayYearData> {
@@ -51,7 +52,7 @@ object HolidayCalendar {
         // No bundled fallback: holiday data only exists after the user opts in
         // and a refresh succeeds. Without it the rule probes instead of guessing.
         val data = found ?: HolidayYearData(year, emptyList())
-        cache = cache + (year to data)
+        cache[year] = data
         return data
     }
 
@@ -98,8 +99,10 @@ object HolidayCalendar {
         if (changed) {
             // Prune stale years on every successful refresh. computeNextFire only
             // ever reads year-1..year+2, so older years are pure accumulated cache.
-            // Keep year-1 (cross-year New Year), current and next year; drop the rest.
-            val keepRange = (nowYear - 1..nowYear + 1)
+            // computeNextFire loads year-1..year+2, so keep the same window;
+            // dropping year+2 would silently fall back to Mon-Fri in a late
+            // December 400-day scan.
+            val keepRange = (nowYear - 1..nowYear + 2)
             val pruned = all.filter { it.year in keepRange }
             val newFetched = (fetched + fetchedYears)
                 .filter { it.toIntOrNull() in keepRange }
@@ -108,7 +111,7 @@ object HolidayCalendar {
                 p[KEY_HOLIDAY_DATA] = json.encodeToString(pruned)
                 p[KEY_HOLIDAY_FETCHED_FOR] = newFetched
             }
-            cache = emptyMap() // force reload next time
+            cache.clear() // force reload next time
         }
         // ok = at least the CURRENT year has usable data (next year may be unpublished
         // until mid-December — that alone is not a failure worth notifying).

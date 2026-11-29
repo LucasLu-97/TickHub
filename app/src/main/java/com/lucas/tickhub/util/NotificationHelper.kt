@@ -12,7 +12,7 @@ import com.lucas.tickhub.R
 object NotificationHelper {
     private const val CHANNEL_ID = "tickhub_run_result"
     private val CHANNEL_NAME get() = com.lucas.tickhub.util.L10n.tNow("触发结果通知")
-    private const val NOTIF_ID_BASE = 2000
+    private const val NOTIF_ID_BASE = 1_000_000
     // Clock blue from the launcher icon; tints the monochrome small icon.
     private const val ACCENT_COLOR = 0xFF58A6FF.toInt()
 
@@ -29,12 +29,18 @@ object NotificationHelper {
     private fun ensureChannel(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val nm = context.getSystemService(NotificationManager::class.java)
-            if (nm.getNotificationChannel(CHANNEL_ID) == null) {
+            val existing = nm.getNotificationChannel(CHANNEL_ID)
+            if (existing == null) {
                 nm.createNotificationChannel(
                     NotificationChannel(CHANNEL_ID, CHANNEL_NAME, NotificationManager.IMPORTANCE_DEFAULT).apply {
                         description = com.lucas.tickhub.util.L10n.tNow("工作流触发执行完成后的成功/失败通知")
                     }
                 )
+            } else if (existing.name != CHANNEL_NAME) {
+                // Channel importance is immutable, but the displayed name can
+                // follow a language change.
+                existing.name = CHANNEL_NAME
+                nm.createNotificationChannel(existing)
             }
         }
     }
@@ -53,11 +59,11 @@ object NotificationHelper {
                 .setAutoCancel(true)
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .build()
-            nm.notify(9998, notif)
+            nm.notify(2_000_003, notif)
         }
     }
 
-    /** One-time heads-up when exact-alarm permission is missing (triggers may be delayed). */
+    /** One-time ordinary notification when exact-alarm permission is missing. */
     fun notifyExactAlarmNeeded(context: Context) {
         runCatching {
             ensureChannel(context)
@@ -70,7 +76,7 @@ object NotificationHelper {
                 .setContentText(L10n.tNow("请在设置开启精确闹钟，否则定时可能延迟数分钟"))
                 .setAutoCancel(true)
                 .build()
-            nm.notify(9999, notif) // fixed id: repeated schedules overwrite, no spam
+            nm.notify(2_000_004, notif) // fixed id: repeated schedules overwrite, no spam
         }
     }
 
@@ -84,7 +90,7 @@ object NotificationHelper {
             val (title, text) = when (outcome) {
                 0 -> L10n.tNow("TickHub · 节假日数据已更新") to
                     if (manual && years.isNotEmpty()) {
-                        val yearText = years.sorted().joinToString("、") { "${it}年" }
+                        val yearText = years.sorted().joinToString(L10n.tNow("、")) { "${it}${L10n.tNow("年")}" }
                         L10n.tFormat("手动刷新，已成功获取{0}法定日期信息", listOf(yearText))
                     } else {
                         L10n.tNow("年度自动刷新成功，已获取次年放假安排")
@@ -103,7 +109,7 @@ object NotificationHelper {
                 .setAutoCancel(true)
                 .setPriority(NotificationCompat.PRIORITY_DEFAULT)
                 .build()
-            nm.notify(if (manual) 9996 else 9997, notif) // fixed ids: overwrite, no spam
+            nm.notify(if (manual) 2_000_001 else 2_000_002, notif) // fixed ids: overwrite, no spam
         }
     }
 

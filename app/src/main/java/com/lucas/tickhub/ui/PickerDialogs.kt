@@ -11,6 +11,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -79,6 +80,8 @@ fun DatePickerDialog(initial: String, onConfirm: (String) -> Unit, onDismiss: ()
     val maxDay = YearMonth.of(today.year + yi, mi + 1).lengthOfMonth()
     var di by remember { mutableStateOf((parsed.dayOfMonth - 1).coerceIn(0, maxDay - 1)) }
     val days = (1..maxDay).map { it.toString() }
+    // Feb 29 -> Feb 28 etc: keep the wheel index inside the new month's range.
+    LaunchedEffect(yi, mi) { di = di.coerceAtMost(maxDay - 1) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(t("选择日期")) },

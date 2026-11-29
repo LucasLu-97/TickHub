@@ -154,9 +154,11 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
         if (!appReadyInFlight.compareAndSet(false, true)) return
         viewModelScope.launch {
             try {
-                checkTimezoneAndResyncInternal()
+                // A timezone change already runs catch-up with the OLD slots
+                // before recomputing; running it again here would duplicate work.
+                val timezoneChanged = checkTimezoneAndResyncInternal()
                 syncAlarmsInternal()
-                c.dispatchEngine.catchUpMissed()
+                if (!timezoneChanged) c.dispatchEngine.catchUpMissed()
                 AppLogger.i("App", "startup maintenance done")
             } finally {
                 appReadyInFlight.set(false)
@@ -164,15 +166,17 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private suspend fun checkTimezoneAndResyncInternal() {
+    /** Returns true when a timezone change was detected and catch-up has
+     *  already been performed for the old slots. */
+    private suspend fun checkTimezoneAndResyncInternal(): Boolean {
         val zone = java.time.ZoneId.systemDefault()
         // Include the current UTC offset so DST shifts within the same ZoneId
         // (e.g. America/New_York) are detected too — id alone misses them.
         val offset = zone.rules.getOffset(java.time.Instant.now()).totalSeconds
         val current = "${zone.id}|$offset"
         val saved = c.repository.getSavedTimezone()
-        if (saved == null) { c.repository.setSavedTimezone(current); return }
-        if (saved == current) return
+        if (saved == null) { c.repository.setSavedTimezone(current); return false }
+        if (saved == current) return false
         AppLogger.i("App", "timezone $saved -> $current, catching up old slots BEFORE recomputing")
 
         // C2: catch up slots missed under the OLD timezone before recomputing,
@@ -198,6 +202,7 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
             } ?: continue
             c.alarmScheduler.scheduleWithSlot(updated, triggerAt = effective, plannedAt = updated.nextFireAt!!)
         }
+        return true
     }
 
     private suspend fun syncAlarmsInternal() {

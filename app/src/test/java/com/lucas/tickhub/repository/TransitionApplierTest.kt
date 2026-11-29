@@ -103,4 +103,24 @@ class TransitionApplierTest {
         assertEquals(listOf(11L), out.retryFailedWfIds)
         assertEquals(1234L, out.lastFiredAt)
     }
+
+    @Test
+    fun `preserveState ignores stale schedule snapshot from a manual trigger`() {
+        // Manual Worker read the rule before an automatic Worker committed a
+        // newer slot; its stale snapshot must NOT overwrite the committed state.
+        val cur = rule() // nextFireAt=1000, retryAt=900
+        val stale = DispatchTransition(
+            preserveState = true,
+            nextFireAt = 500L, effectiveFireAt = 600L,
+            retryAt = null, retryPlannedAt = null, retryFailedWfIds = emptyList(),
+            lastFiredAt = 1234L
+        )
+        val out = TransitionApplier.apply(cur, stale, now = 5000L)
+        assertEquals(1000L, out.nextFireAt)
+        assertEquals(1100L, out.effectiveFireAt)
+        assertEquals(900L, out.retryAt)
+        assertEquals(800L, out.retryPlannedAt)
+        assertEquals(listOf(11L), out.retryFailedWfIds)
+        assertEquals(1234L, out.lastFiredAt)
+    }
 }

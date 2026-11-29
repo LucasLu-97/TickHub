@@ -115,15 +115,16 @@ class RuleEngineHolidayTest {
     }
 
     @Test
-    fun `legal workday probes when either current or next year data missing`() {
-        // LEGAL_WORKDAY scan reaches ~400 days ahead; missing next-year data
-        // would silently fall back to Mon-Fri and mis-fire on statutory holidays.
-        assertTrue(RuleEngine.workdayNeedsProbe(RuleType.LEGAL_WORKDAY, true, false))
-        assertTrue(RuleEngine.workdayNeedsProbe(RuleType.LEGAL_WORKDAY, false, true))
-        assertTrue(RuleEngine.workdayNeedsProbe(RuleType.LEGAL_WORKDAY, false, false))
-        assertFalse(RuleEngine.workdayNeedsProbe(RuleType.LEGAL_WORKDAY, true, true))
+    fun `legal workday probes only when needed data is missing`() {
+        // Current-year data is always required; next-year data matters only in
+        // December when a 400-day scan can cross the year boundary.
+        assertFalse(RuleEngine.workdayNeedsProbe(RuleType.LEGAL_WORKDAY, true, false, 1))
+        assertTrue(RuleEngine.workdayNeedsProbe(RuleType.LEGAL_WORKDAY, false, true, 1))
+        assertTrue(RuleEngine.workdayNeedsProbe(RuleType.LEGAL_WORKDAY, false, false, 12))
+        assertTrue(RuleEngine.workdayNeedsProbe(RuleType.LEGAL_WORKDAY, true, false, 12))
+        assertFalse(RuleEngine.workdayNeedsProbe(RuleType.LEGAL_WORKDAY, true, true, 12))
         // WEEKDAYS never needs holiday data.
-        assertFalse(RuleEngine.workdayNeedsProbe(RuleType.WEEKDAYS, false, false))
+        assertFalse(RuleEngine.workdayNeedsProbe(RuleType.WEEKDAYS, false, false, 12))
     }
 
     @Test

@@ -11,6 +11,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.runBlocking
 
 /**
  * Process-wide dependency graph (composition root). Infrastructure is created
@@ -65,10 +69,22 @@ class AppGraph private constructor(val app: Application) {
     fun logout() = useCases.logout()
     fun setLanguage(lang: com.lucas.tickhub.util.L10n.Lang) = useCases.setLanguage(lang)
 
-    // Repository-backed observable data
-    val snapshot = repository.snapshot
-    val rules = repository.rules
-    val logs = repository.logs
+    // Repository-backed observable data. DataStore is a cold Flow; seed with a
+    // one-time synchronous read so the first frame shows real data instead of
+    // flashing "0 repos / no logs" before the disk read completes.
+    private fun <T> kotlinx.coroutines.flow.Flow<T>.seeded(initial: T): StateFlow<T> =
+        stateIn(scope, SharingStarted.Eagerly, initial)
+
+    val snapshot: StateFlow<com.lucas.tickhub.data.ScanSnapshot> = repository.snapshot.seeded(
+        runCatching { runBlocking { repository.snapshot.first() } }
+            .getOrDefault(com.lucas.tickhub.data.ScanSnapshot())
+    )
+    val rules: StateFlow<List<com.lucas.tickhub.data.Rule>> = repository.rules.seeded(
+        runCatching { runBlocking { repository.rules.first() } }.getOrDefault(emptyList())
+    )
+    val logs: StateFlow<List<com.lucas.tickhub.data.TriggerLog>> = repository.logs.seeded(
+        runCatching { runBlocking { repository.logs.first() } }.getOrDefault(emptyList())
+    )
     val loggedInUser = repository.loggedInUser
     val avatarUrl = repository.avatarUrl
     val runningExecutions = repository.runningExecutions

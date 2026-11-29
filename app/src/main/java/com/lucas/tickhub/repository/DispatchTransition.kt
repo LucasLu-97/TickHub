@@ -8,6 +8,9 @@ package com.lucas.tickhub.repository
  */
 data class DispatchTransition(
     val completed: Boolean = false,
+    /** Manual triggers: touch only lastFiredAt. Never write a schedule/retry
+     *  snapshot taken before an in-flight automatic Worker commits. */
+    val preserveState: Boolean = false,
     val nextFireAt: Long? = null,
     val effectiveFireAt: Long? = null,
     val lastFiredAt: Long? = null,

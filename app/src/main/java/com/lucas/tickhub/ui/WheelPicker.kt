@@ -17,6 +17,8 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -44,7 +46,9 @@ fun WheelPicker(
     val verticalPadding = (viewportHeight - rowHeight) / 2
 
     val context = androidx.compose.ui.platform.LocalContext.current
-    LaunchedEffect(listState) {
+    // Restart when the item list size changes (e.g. month 31 -> 28 days),
+    // otherwise the flow keeps the first composition's `items` capture.
+    LaunchedEffect(listState, items.size) {
         var first = true
         snapshotFlow { listState.firstVisibleItemIndex }
             .distinctUntilChanged()
@@ -82,7 +86,9 @@ fun WheelPicker(
                         items[index],
                         style = MaterialTheme.typography.bodyLarge,
                         textAlign = TextAlign.Center,
-                        modifier = Modifier.graphicsLayer(scaleX = scale, scaleY = scale, alpha = alpha)
+                        modifier = Modifier
+                            .graphicsLayer(scaleX = scale, scaleY = scale, alpha = alpha)
+                            .semantics { stateDescription = items.getOrNull(index).orEmpty() }
                     )
                 }
             }

@@ -11,11 +11,18 @@ import com.lucas.tickhub.scheduler.RunTrackerWorker
 import com.lucas.tickhub.util.AppLogger
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** Repo scanning, managed-workflow selection, manual trigger and repo ordering. */
 class RepoViewModel(app: Application) : AndroidViewModel(app) {
 
     private val c = AppGraph.get(app)
+
+    // Scan and pull-to-refresh both do read-rules -> network -> write-rules and
+    // cancel removed rules; interleaving could cancel a still-valid alarm.
+    private val scanBusy = AtomicBoolean(false)
+    private val manualTriggerBusy = ConcurrentHashMap<String, AtomicBoolean>()
 
     val repo: StateFlow<RepoUiState> get() = c.repo
     val refreshing: StateFlow<Boolean> get() = c.refreshing
@@ -27,11 +34,13 @@ class RepoViewModel(app: Application) : AndroidViewModel(app) {
     fun scanRepos() {
         val token = c.tokenStore.getToken()
         if (token == null) {
-            c.setRepo(RepoUiState(error = "未登录"))
+            c.setRepo(RepoUiState(errorKey = "未登录"))
             return
         }
-        c.setRepo(RepoUiState(scanning = true, message = "正在扫描仓库与工作流…"))
+        if (!scanBusy.compareAndSet(false, true)) return
+        c.setRepo(RepoUiState(scanning = true, messageKey = "正在扫描仓库与工作流…"))
         viewModelScope.launch {
+            try {
             val before = c.repository.getRulesOnce().map { it.id }.toSet()
             val result = c.repository.scan(token)
             val after = c.repository.getRulesOnce().map { it.id }.toSet()
@@ -44,10 +53,15 @@ class RepoViewModel(app: Application) : AndroidViewModel(app) {
                         c.tokenStore.clearSync()
                         c.setLogin(LoginUiState())
                     } else {
-                        val msg = if (result.isRateLimited) "GitHub 访问频率受限，请稍后再试"
+                        val key = if (result.isRateLimited) "GitHub 访问频率受限，请稍后再试"
+                            else if (result.isPermissionDenied) "GitHub 访问被拒绝，请检查 Token 或仓库权限"
                             else if (result.isServerError) "GitHub 服务暂时不可用，请稍后再试"
-                            else result.message
-                        c.setRepo(RepoUiState(error = msg))
+                            else result.errorKey
+                        c.setRepo(RepoUiState(
+                            errorKey = key,
+                            errorArgs = if (key == result.errorKey) result.errorArgs else emptyList(),
+                            error = if (key == null) result.message else null
+                        ))
                     }
                 }
                 is ApiResult.Success -> {
@@ -71,12 +85,15 @@ class RepoViewModel(app: Application) : AndroidViewModel(app) {
                     c.setRepo(state)
                 }
             }
+            } finally {
+                scanBusy.set(false)
+            }
         }
     }
 
     /** Pull-to-refresh: refresh avatar + managed repos only, no full scan. */
     fun refreshProfile() {
-        if (c.refreshing.value) return
+        if (c.refreshing.value || scanBusy.get()) return
         val token = c.tokenStore.getToken() ?: return
         c.setRefreshing(true)
         viewModelScope.launch {
@@ -92,7 +109,17 @@ class RepoViewModel(app: Application) : AndroidViewModel(app) {
                     c.tokenStore.clearSync()
                     c.setLogin(LoginUiState()) // re-authorize; rules are preserved
                 } else {
-                    c.updateRepo { it.copy(error = result.message) }
+                    val key = if (result.isRateLimited) "GitHub 访问频率受限，请稍后再试"
+                        else if (result.isPermissionDenied) "GitHub 访问被拒绝，请检查 Token 或仓库权限"
+                        else if (result.isServerError) "GitHub 服务暂时不可用，请稍后再试"
+                        else result.errorKey
+                    c.updateRepo {
+                        it.copy(
+                            errorKey = key,
+                            errorArgs = if (key == result.errorKey) result.errorArgs else emptyList(),
+                            error = if (key == null) result.message else null
+                        )
+                    }
                 }
             }
             c.setRefreshing(false)
@@ -149,7 +176,12 @@ class RepoViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Manually trigger a single workflow directly (not via a rule). */
     fun triggerWorkflowNow(repoFullName: String, workflowId: Long, workflowName: String) {
+        val key = "$repoFullName/$workflowId"
+        val busy = manualTriggerBusy.computeIfAbsent(key) { AtomicBoolean(false) }
+        // Double-tapping confirm must not fire two real workflow_dispatch calls.
+        if (!busy.compareAndSet(false, true)) return
         viewModelScope.launch {
+            try {
             val token = c.tokenStore.getToken() ?: return@launch
             val parts = repoFullName.split("/")
             if (parts.size != 2) return@launch
@@ -204,8 +236,13 @@ class RepoViewModel(app: Application) : AndroidViewModel(app) {
                             errorKey = "手动触发失败：{0}", errorArgs = listOf(result.message)
                         )
                     )
-                    c.updateRepo { it.copy(error = com.lucas.tickhub.util.L10n.tFormat("手动触发失败：{0}", listOf(result.message))) }
+                    c.updateRepo {
+                        it.copy(errorKey = "手动触发失败：{0}", errorArgs = listOf(result.message), error = null)
+                    }
                 }
+            }
+            } finally {
+                busy.set(false)
             }
         }
     }

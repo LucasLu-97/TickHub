@@ -112,7 +112,10 @@ class DispatchEngine(
         // before dispatching; if data is still missing or the date is not a real
         // holiday/workday, skip and recompute so the rule stays alive. Manual
         // triggers (advance=false) are exempt — an explicit tap always dispatches.
-        if (advance && !repository.isHolidaySlotValid(rule, plannedAt)) {
+        // Use the actual wake time (after drift), not the base slot: a slot near
+        // midnight can drift into the next day and change holiday validity.
+        val actualFireAt = rule.effectiveFireAt ?: plannedAt
+        if (advance && !repository.isHolidaySlotValid(rule, actualFireAt)) {
             AppLogger.w("Engine", "rule=${rule.id.take(8)} slot not a valid holiday/workday (data missing or mismatch) -> skip, recompute")
             val (next, effective) = repository.computeNextFire(rule, java.time.LocalDateTime.now())
             val base = next?.let { RuleEngine.toEpochMillis(it) }
@@ -283,6 +286,12 @@ class DispatchEngine(
             // already-successful workflows too, whose original runs fall outside
             // the 2-minute discovery window -> 5h poll + false "unconfirmed" notice.
             trackWorkflowIds = if (isRetry) workflowIds else emptyList(),
+            // Keep names aligned with the tracked subset so the completion
+            // notification never claims more workflows than it really tracked.
+            trackWorkflowNames = if (isRetry) {
+                val idToName = rule.resolvedWorkflowIds().zip(rule.workflowNames).toMap()
+                workflowIds.mapNotNull { idToName[it] }
+            } else emptyList(),
             durationMs = System.currentTimeMillis() - (repository.runningStartOnce(rule.id) ?: System.currentTimeMillis())
         )
 
@@ -340,12 +349,10 @@ class DispatchEngine(
             isMakeup = isMakeup, isManual = !advance
         )
         val transition = if (!advance) {
-            // Manual trigger: don't arm a retry, but preserve any pending one.
+            // Manual trigger: don't arm a retry, and don't overwrite whatever a
+            // concurrent automatic Worker has already written.
             com.lucas.tickhub.repository.DispatchTransition(
-                nextFireAt = rule.nextFireAt, effectiveFireAt = rule.effectiveFireAt,
-                lastFiredAt = rule.lastFiredAt,
-                retryAt = rule.retryAt, retryPlannedAt = rule.retryPlannedAt,
-                retryFailedWfIds = rule.retryFailedWfIds
+                preserveState = true, lastFiredAt = rule.lastFiredAt
             )
         } else if (permanent) {
             // Permanent config error: give up this slot cleanly.
@@ -394,15 +401,11 @@ class DispatchEngine(
         if (allSuccess) {
             if (!advance) {
                 // Manual trigger: never consume the planned slot AND never
-                // clear a pending retry. Clearing it previously left the old
-                // 15-min retry alarm armed with retryFailedWfIds wiped -> it
-                // re-dispatched ALL workflows (duplicate check-ins). Preserve
-                // the persisted retry state verbatim.
+                // write a schedule/retry snapshot taken before an in-flight
+                // automatic Worker may have committed. TransitionApplier keeps
+                // the latest stored values; only lastFiredAt is passed.
                 return com.lucas.tickhub.repository.DispatchTransition(
-                    nextFireAt = rule.nextFireAt, effectiveFireAt = rule.effectiveFireAt,
-                    lastFiredAt = rule.lastFiredAt,
-                    retryAt = rule.retryAt, retryPlannedAt = rule.retryPlannedAt,
-                    retryFailedWfIds = rule.retryFailedWfIds
+                    preserveState = true, lastFiredAt = rule.lastFiredAt
                 )
             }
             // On a makeup slot, advance from THAT slot (not "now") so the next
@@ -497,8 +500,11 @@ class DispatchEngine(
             alarmScheduler.cancel(updated.id)
             return
         }
-        if (transition.retryAt != null && transition.retryPlannedAt != null) {
-            alarmScheduler.scheduleRetry(updated.id, updated.workflowName, transition.retryAt, transition.retryPlannedAt)
+        // Read retry state from the COMMITTED rule, not from the transition:
+        // a manual trigger with preserveState must not overwrite a retry alarm
+        // armed by a concurrent automatic Worker.
+        if (updated.retryAt != null && updated.retryPlannedAt != null) {
+            alarmScheduler.scheduleRetry(updated.id, updated.workflowName, updated.retryAt, updated.retryPlannedAt)
             return
         }
         if (updated.status == RuleStatus.ENABLED) scheduleAt(updated, updated.effectiveFireAt ?: updated.nextFireAt ?: return)
@@ -527,13 +533,11 @@ class DispatchEngine(
             errorMessage = "执行异常：${e.message}", errorKey = "执行异常：{0}",
             errorArgs = listOf(e.message.orEmpty()), isMakeup = isMakeup, isManual = !advance
         )
-        // Manual trigger must not arm a background retry alarm either.
+        // Manual trigger must not arm a background retry alarm or overwrite a
+        // concurrently committed schedule/retry state.
         val transition = if (!advance) {
             com.lucas.tickhub.repository.DispatchTransition(
-                nextFireAt = rule.nextFireAt, effectiveFireAt = rule.effectiveFireAt,
-                lastFiredAt = rule.lastFiredAt,
-                retryAt = rule.retryAt, retryPlannedAt = rule.retryPlannedAt,
-                retryFailedWfIds = rule.retryFailedWfIds
+                preserveState = true, lastFiredAt = rule.lastFiredAt
             )
         } else buildRetryTransition(rule, plannedAt, rule.retryFailedWfIds)
         val updated = repository.commitDispatchOutcome(log, false, ruleId, transition)

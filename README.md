@@ -99,7 +99,7 @@ OAuth Client ID 使用的是 GitHub 官方公开值，不是密钥，可以直�
 打 tag 后推送，GitHub Actions 会自动跑单测、校验 R8 keep 规则、签名并发布 APK。签名密钥放在仓库 Secrets 里。
 
 ```bash
-git tag v1.0.0 && git push origin v1.0.0
+git tag v1.0.1 && git push origin v1.0.1
 ```
 
 也可以在 Actions 页手动触发，产出测试用的 artifact。测试包仅供调试，安装前请先卸载当前版本。
@@ -108,7 +108,7 @@ git tag v1.0.0 && git push origin v1.0.0
 
 ```bash
 ./gradlew assembleRelease \
-  -PversionName=1.0.0 -PversionCode=1000100 \
+  -PversionName=1.0.1 -PversionCode=1000200 \
   -PgithubClientId=<你的 GitHub OAuth Client ID>
 ```
 

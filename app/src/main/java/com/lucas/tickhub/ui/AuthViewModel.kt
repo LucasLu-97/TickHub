@@ -35,7 +35,11 @@ class AuthViewModel(app: Application) : AndroidViewModel(app) {
             when (val result = c.api.requestDeviceCode()) {
                 is ApiResult.Error -> {
                     AppLogger.e("Auth", "device code request failed: ${result.message}")
-                    c.setLogin(LoginUiState(error = result.message))
+                    c.setLogin(LoginUiState(
+                        errorKey = result.errorKey,
+                        errorArgs = result.errorArgs,
+                        error = if (result.errorKey == null) result.message else null
+                    ))
                 }
                 is ApiResult.Success -> {
                     val device = result.data

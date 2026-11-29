@@ -16,18 +16,32 @@ import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 sealed class ApiResult<out T> {
     data class Success<T>(val data: T) : ApiResult<T>()
-    data class Error(val message: String, val code: Int? = null) : ApiResult<Nothing>() {
+    data class Error(
+        val message: String,
+        val code: Int? = null,
+        /** True only when GitHub actually reports an exhausted rate limit.
+         *  A plain 403 is usually a permission error and must not be shown as
+         *  "wait and retry". */
+        val rateLimited: Boolean = false,
+        /** Untranslated key/args so the UI can re-translate after a language
+         *  switch. message stays as a fallback for server-provided text. */
+        val errorKey: String? = null,
+        val errorArgs: List<String> = emptyList()
+    ) : ApiResult<Nothing>() {
         val isUnauthorized: Boolean get() = code == 401
-        val isRateLimited: Boolean get() = code == 403 || code == 429
+        val isRateLimited: Boolean get() = rateLimited || code == 429
+        val isPermissionDenied: Boolean get() = code == 403 && !rateLimited
         val isServerError: Boolean get() = code != null && code >= 500
     }
 }
@@ -42,6 +56,35 @@ class GitHubApi {
                 .connectTimeout(10, TimeUnit.SECONDS)
                 .readTimeout(30, TimeUnit.SECONDS)
                 .writeTimeout(30, TimeUnit.SECONDS)
+                // GET scans previously died on one transient IOException/5xx.
+                // Retry idempotent reads only; dispatch POST has its own logic.
+                .addInterceptor(Interceptor { chain ->
+                    val request = chain.request()
+                    if (request.method != "GET") return@Interceptor chain.proceed(request)
+                    var lastError: IOException? = null
+                    var response: Response? = null
+                    for (attempt in 0..2) {
+                        try {
+                            response = chain.proceed(request)
+                            val code = response.code
+                            if (code !in setOf(429, 500, 502, 503, 504) || attempt == 2) {
+                                return@Interceptor response
+                            }
+                            response.close()
+                        } catch (e: IOException) {
+                            lastError = e
+                            if (attempt == 2) throw e
+                        }
+                        try {
+                            Thread.sleep(300L * (1L shl attempt))
+                        } catch (_: InterruptedException) {
+                            Thread.currentThread().interrupt()
+                            break
+                        }
+                    }
+                    lastError?.let { throw it }
+                    throw IOException("GET retry exhausted")
+                })
                 .build()
         }
     }
@@ -65,7 +108,7 @@ class GitHubApi {
 
     suspend fun requestDeviceCode(): ApiResult<DeviceCodeResponse> = withContext(Dispatchers.IO) {
         if (!isClientConfigured()) {
-            return@withContext ApiResult.Error(com.lucas.tickhub.util.L10n.tNow("GitHub Client ID 未配置，请先在 OAuth App 注册后重新构建"))
+            return@withContext ApiResult.Error("GitHub Client ID 未配置，请先在 OAuth App 注册后重新构建", errorKey = "GitHub Client ID 未配置，请先在 OAuth App 注册后重新构建")
         }
         val body = buildJsonObject {
             put("client_id", clientId)
@@ -83,7 +126,7 @@ class GitHubApi {
                     else -> result
                 }
             }
-        } ?: ApiResult.Error(com.lucas.tickhub.util.L10n.tNow("请求设备码失败：网络不可达"))
+        } ?: ApiResult.Error("请求设备码失败：网络不可达", errorKey = "请求设备码失败：网络不可达")
     }
 
     suspend fun pollToken(deviceCode: String): ApiResult<TokenPoll> = withContext(Dispatchers.IO) {
@@ -101,7 +144,7 @@ class GitHubApi {
                 when (t.error) {
                     null -> if (!t.accessToken.isNullOrBlank()) {
                         ApiResult.Success(TokenPoll.Success(t.accessToken))
-                    } else ApiResult.Error(com.lucas.tickhub.util.L10n.tNow("响应缺少 access_token"))
+                    } else ApiResult.Error("响应缺少 access_token", errorKey = "响应缺少 access_token")
                     "authorization_pending" -> ApiResult.Success(TokenPoll.Pending)
                     "slow_down" -> ApiResult.Success(TokenPoll.SlowDown)
                     "expired" -> ApiResult.Success(TokenPoll.Expired)
@@ -221,7 +264,7 @@ class GitHubApi {
                 }
             }
         } catch (e: IOException) {
-            ApiResult.Error(com.lucas.tickhub.util.L10n.tNow("网络错误：") + e.message)
+            ApiResult.Error("网络错误：${e.message}", errorKey = "网络错误：{0}", errorArgs = listOf(e.message.orEmpty()))
         }
     }
 
@@ -265,13 +308,15 @@ class GitHubApi {
             client.newCall(req).execute().use { response ->
                 val raw = response.body?.string().orEmpty()
                 if (!response.isSuccessful) {
-                    ApiResult.Error(parseMessage(raw) ?: "HTTP ${response.code}", response.code)
+                    val limited = response.code == 429 ||
+                        (response.code == 403 && response.header("X-RateLimit-Remaining") == "0")
+                    ApiResult.Error(parseMessage(raw) ?: "HTTP ${response.code}", response.code, limited)
                 } else {
                     parse<T>(raw)
                 }
             }
         } catch (e: IOException) {
-            ApiResult.Error(com.lucas.tickhub.util.L10n.tNow("网络错误：") + e.message)
+            ApiResult.Error("网络错误：${e.message}", errorKey = "网络错误：{0}", errorArgs = listOf(e.message.orEmpty()))
         }
     }
 
@@ -279,9 +324,9 @@ class GitHubApi {
         return try {
             ApiResult.Success(json.decodeFromString<T>(raw))
         } catch (e: SerializationException) {
-            ApiResult.Error(com.lucas.tickhub.util.L10n.tNow("解析响应失败：") + e.message)
+            ApiResult.Error("解析响应失败：${e.message}", errorKey = "解析响应失败：{0}", errorArgs = listOf(e.message.orEmpty()))
         } catch (e: IllegalArgumentException) {
-            ApiResult.Error(com.lucas.tickhub.util.L10n.tNow("解析响应失败：") + e.message)
+            ApiResult.Error("解析响应失败：${e.message}", errorKey = "解析响应失败：{0}", errorArgs = listOf(e.message.orEmpty()))
         }
     }
 

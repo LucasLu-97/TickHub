@@ -56,8 +56,9 @@ class DispatchPolicyTest {
         assertEquals(listOf(1L, 3L), DispatchPolicy.retryWorkflowSubset(all, listOf(1L, 3L), isRetryOfSlot = true))
         // Normal (non-retry) slot -> all workflows.
         assertEquals(all, DispatchPolicy.retryWorkflowSubset(all, listOf(1L, 3L), isRetryOfSlot = false))
-        // Retry with stale/invalid failed ids -> fall back to all (safety).
-        assertEquals(all, DispatchPolicy.retryWorkflowSubset(all, listOf(99L), isRetryOfSlot = true))
+        // Retry with stale/invalid failed ids -> empty (advance), never re-send
+        // workflows that were already successful.
+        assertEquals(emptyList<Long>(), DispatchPolicy.retryWorkflowSubset(all, listOf(99L), isRetryOfSlot = true))
     }
 
     @Test

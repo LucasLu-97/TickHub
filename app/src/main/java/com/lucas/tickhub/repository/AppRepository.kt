@@ -48,6 +48,11 @@ class AppRepository(private val context: Context, private val api: GitHubApi) {
     private val snapshotKey = stringPreferencesKey("scan_snapshot_json")
     private val rulesKey = stringPreferencesKey("rules_json")
     private val logsKey = stringPreferencesKey("trigger_logs_json")
+    // Corrupt payloads are preserved before the key is reset, so a later write
+    // never silently destroys recoverable user data.
+    private val snapshotBackupKey = stringPreferencesKey("scan_snapshot_json_corrupt_backup")
+    private val rulesBackupKey = stringPreferencesKey("rules_json_corrupt_backup")
+    private val logsBackupKey = stringPreferencesKey("trigger_logs_json_corrupt_backup")
     private val tokenUserKey = stringPreferencesKey("logged_in_user")
     private val avatarKey = stringPreferencesKey("avatar_url")
     private val lastScanKey = longPreferencesKey("last_scan_at")
@@ -122,17 +127,14 @@ class AppRepository(private val context: Context, private val api: GitHubApi) {
             HolidayCalendar.isLegalHoliday(years[d.year] ?: years.getValue(year), d)
         }
 
-        // LEGAL_WORKDAY is different from LEGAL_HOLIDAY: computeLegalWorkdays()
-        // never returns null (it falls back to Mon-Fri after a 400-day scan), so
-        // the probe check below can never fire for it. When the calendar for the
-        // current AND next year is missing, avoid silently falling back to
-        // Mon-Fri (would check in on statutory holidays / skip make-up weekends)
-        // and probe in 30 days instead — the annual/manual refresh notifies the
-        // user when fresh data arrives.
+        // LEGAL_WORKDAY's 400-day scan can fall back to Mon-Fri, so guard it
+        // here. Current-year data is always required; next-year data matters
+        // only in December, when the scan can actually cross the year boundary.
         val workdayDataMissing = RuleEngine.workdayNeedsProbe(
             rule.type,
             years.getValue(year).days.isNotEmpty(),
-            years.getValue(year + 1).days.isNotEmpty()
+            years.getValue(year + 1).days.isNotEmpty(),
+            from.monthValue
         )
         if (workdayDataMissing) {
             com.lucas.tickhub.util.AppLogger.w("Repo", "workday calendar missing for ${rule.id.take(8)} — keep ENABLED, probe in 30d")
@@ -159,7 +161,19 @@ class AppRepository(private val context: Context, private val api: GitHubApi) {
         }
 
         val base = next?.let { RuleEngine.toEpochMillis(it) }
-        val effective = base?.let { RuleEngine.applyDrift(rule.id, it, rule.driftMinutes) }
+        val effective = base?.let { baseMs ->
+            var drifted = RuleEngine.applyDrift(rule.id, baseMs, rule.driftMinutes)
+            // A drift window larger than the gap to the next base slot must not
+            // swallow that slot (e.g. 08:00 drifting past 08:20). Clamp to just
+            // before the next base time so both slots still fire.
+            if (drifted > baseMs) {
+                val following = RuleEngine.computeNextFire(
+                    rule, RuleEngine.fromEpochMillis(baseMs).plusNanos(1_000_000), isWorkday, isHoliday
+                )?.let { RuleEngine.toEpochMillis(it) }
+                if (following != null && drifted >= following) drifted = following - 1
+            }
+            drifted
+        }
         return next to effective
     }
 
@@ -248,6 +262,26 @@ class AppRepository(private val context: Context, private val api: GitHubApi) {
         return kept
     }
 
+    /** Drop workflow ids that were really deleted remotely. Rules left with no
+     *  workflow are removed; surviving rules are trimmed so a partial deletion
+     *  no longer produces a permanent 404 on every trigger. */
+    private fun pruneRulesToSurvivingWorkflows(prefs: Preferences, survivingIds: Set<Long>): List<Rule> =
+        readRules(prefs).mapNotNull { rule ->
+            val allIds = rule.resolvedWorkflowIds()
+            val keptIds = allIds.filter { it in survivingIds }
+            if (keptIds.isEmpty()) return@mapNotNull null
+            val nameById = allIds.zip(rule.workflowNames).toMap()
+            val keptNames = keptIds.mapIndexed { idx, id ->
+                nameById[id] ?: rule.workflowNames.getOrNull(idx) ?: rule.workflowName
+            }
+            rule.copy(
+                workflowId = 0L, // legacy single-id field no longer trusted
+                workflowIds = keptIds,
+                workflowName = keptNames.firstOrNull().orEmpty(),
+                workflowNames = keptNames
+            )
+        }
+
     /** Add a log. [tracking] is set atomically at insert time so a crash between
      *  addLog and the tracker Worker keep a log tracked from the very first poll. */
     suspend fun addLog(log: TriggerLog, tracking: Boolean = false) {
@@ -265,7 +299,7 @@ class AppRepository(private val context: Context, private val api: GitHubApi) {
             val idx = logs.indexOfFirst { it.id == logId }
             if (idx >= 0) {
                 logs[idx] = logs[idx].copy(runIds = runIds, tracking = runIds.isNotEmpty())
-                prefs[logsKey] = json.encodeToString(logs)
+                prefs[logsKey] = json.encodeToString(trimLogs(logs))
             }
         }
     }
@@ -277,7 +311,7 @@ class AppRepository(private val context: Context, private val api: GitHubApi) {
             val idx = logs.indexOfFirst { it.id == logId }
             if (idx >= 0) {
                 logs[idx] = logs[idx].copy(durationMs = durationMs, tracking = true)
-                prefs[logsKey] = json.encodeToString(logs)
+                prefs[logsKey] = json.encodeToString(trimLogs(logs))
             }
         }
     }
@@ -289,7 +323,7 @@ class AppRepository(private val context: Context, private val api: GitHubApi) {
             val idx = logs.indexOfFirst { it.id == logId }
             if (idx >= 0) {
                 logs[idx] = logs[idx].copy(durationMs = durationMs, tracking = false)
-                prefs[logsKey] = json.encodeToString(logs)
+                prefs[logsKey] = json.encodeToString(trimLogs(logs))
             }
         }
     }
@@ -315,7 +349,7 @@ class AppRepository(private val context: Context, private val api: GitHubApi) {
                     durationMs = durationMs,
                     tracking = false
                 )
-                prefs[logsKey] = json.encodeToString(logs)
+                prefs[logsKey] = json.encodeToString(trimLogs(logs))
             }
         }
     }
@@ -338,9 +372,12 @@ class AppRepository(private val context: Context, private val api: GitHubApi) {
 
         // merge in every log whose GitHub run is still executing
         readLogs(prefs).filter { it.tracking }.forEach { log ->
-            val existing = result[log.ruleId]
+            // Manual triggers all share MANUAL_RULE_ID; key them by log id so
+            // concurrent manual runs do not overwrite each other's start time.
+            val key = if (log.isManual) log.id else log.ruleId
+            val existing = result[key]
             val start = log.firedAt ?: 0L
-            if (existing == null || start < existing) result[log.ruleId] = start
+            if (existing == null || start < existing) result[key] = start
         }
         result
     }
@@ -567,10 +604,15 @@ class AppRepository(private val context: Context, private val api: GitHubApi) {
      * only for already-managed repos. Does NOT enumerate all repos (that is scan()).
      */
     suspend fun refreshManaged(token: String): ApiResult<Int> {
-        // refresh profile
+        var failures = 0
+        // refresh profile — a 401 must surface immediately, not be mistaken for
+        // a successful refresh with a stale profile.
         when (val user = api.getCurrentUser(token)) {
             is ApiResult.Success -> saveUser(user.data.login, user.data.avatarUrl)
-            is ApiResult.Error -> { /* keep old profile */ }
+            is ApiResult.Error -> {
+                if (user.isUnauthorized) return user
+                failures++
+            }
         }
         val current = snapshot.first()
         if (current.repos.isEmpty()) return ApiResult.Success(0)
@@ -579,16 +621,20 @@ class AppRepository(private val context: Context, private val api: GitHubApi) {
 
         val prevWf = current.workflows.associateBy { it.id }
         val refreshed = current.workflows.toMutableList()
-        var failures = 0
+        val successfulRepoIds = mutableSetOf<Long>()
         for (repo in managedRepos) {
             when (val wfResult = api.listWorkflows(token, repo.owner, repo.name)) {
                 is ApiResult.Success -> {
+                    successfulRepoIds.add(repo.id)
                     refreshed.removeAll { it.repoId == repo.id }
                     wfResult.data.forEach { wf ->
                         refreshed.add(wf.copy(repoId = repo.id, selected = prevWf[wf.id]?.selected ?: false))
                     }
                 }
-                is ApiResult.Error -> failures++
+                is ApiResult.Error -> {
+                    if (wfResult.isUnauthorized) return wfResult
+                    failures++
+                }
             }
         }
         context.dataStore.edit { prefs ->
@@ -600,19 +646,17 @@ class AppRepository(private val context: Context, private val api: GitHubApi) {
             val merged = refreshed.map { wf ->
                 wf.copy(selected = latestSelected[wf.id]?.selected ?: wf.selected)
             }
-            val latestManaged = latest.repos.associateBy { it.id }
             val repos = latest.repos.map { r ->
-                r.copy(managed = latestManaged[r.id]?.managed ?: r.managed)
+                val managed = latest.repos.firstOrNull { it.id == r.id }?.managed ?: r.managed
+                val hasWorkflows = merged.any { it.repoId == r.id }
+                r.copy(managed = managed && (r.id !in successfulRepoIds || hasWorkflows))
             }
             prefs[snapshotKey] = json.encodeToString(latest.copy(repos = repos, workflows = merged, scannedAt = System.currentTimeMillis()))
             // Same rule cleanup as scan(): a workflow missing from a successfully
             // refreshed managed repo was really deleted. Drop rules left with no
             // workflow so a stale alarm cannot keep firing 404s.
             val survivingIds = merged.map { it.id }.toSet()
-            val keptRules = readRules(prefs).filter { rule ->
-                rule.resolvedWorkflowIds().any { survivingIds.contains(it) }
-            }
-            prefs[rulesKey] = json.encodeToString(keptRules)
+            prefs[rulesKey] = json.encodeToString(pruneRulesToSurvivingWorkflows(prefs, survivingIds))
         }
         return ApiResult.Success(failures)
     }
@@ -629,6 +673,7 @@ class AppRepository(private val context: Context, private val api: GitHubApi) {
 
                 val mergedRepos = mutableListOf<RepoItem>()
                 val mergedWorkflows = mutableListOf<WorkflowItem>()
+                val successfulRepoIds = mutableSetOf<Long>()
                 var failures = 0
 
                 for (repo in freshRepos) {
@@ -637,6 +682,7 @@ class AppRepository(private val context: Context, private val api: GitHubApi) {
 
                     when (val wfResult = api.listWorkflows(token, repo.owner, repo.name)) {
                         is ApiResult.Success -> {
+                            successfulRepoIds.add(repo.id)
                             // Success: this repo's workflow list is authoritative.
                             // Anything absent here was really removed upstream.
                             wfResult.data.forEach { wf ->
@@ -668,8 +714,14 @@ class AppRepository(private val context: Context, private val api: GitHubApi) {
                     val latest = readSnapshot(prefs)
                     val latestRepo = latest.repos.associateBy { it.id }
                     val latestWf = latest.workflows.associateBy { it.id }
-                    val repos = mergedRepos.map { r -> r.copy(managed = latestRepo[r.id]?.managed ?: r.managed) }
                     val workflows = mergedWorkflows.map { w -> w.copy(selected = latestWf[w.id]?.selected ?: w.selected) }
+                    val repos = mergedRepos.map { r ->
+                        val managed = latestRepo[r.id]?.managed ?: r.managed
+                        // A repo whose workflows were successfully read but are
+                        // now empty cannot be "managed" any more.
+                        val hasWorkflows = workflows.any { it.repoId == r.id }
+                        r.copy(managed = managed && (r.id !in successfulRepoIds || hasWorkflows))
+                    }
                     val scannedAt = System.currentTimeMillis()
                     prefs[snapshotKey] = json.encodeToString(ScanSnapshot(repos, workflows, scannedAt))
                     prefs[lastScanKey] = scannedAt
@@ -680,10 +732,7 @@ class AppRepository(private val context: Context, private val api: GitHubApi) {
                     // keeps firing 404s. Workflows kept due to a network failure
                     // remain in `workflows` and are never treated as deleted.
                     val survivingIds = workflows.map { it.id }.toSet()
-                    val keptRules = readRules(prefs).filter { rule ->
-                        rule.resolvedWorkflowIds().any { survivingIds.contains(it) }
-                    }
-                    prefs[rulesKey] = json.encodeToString(keptRules)
+                    prefs[rulesKey] = json.encodeToString(pruneRulesToSurvivingWorkflows(prefs, survivingIds))
                 }
                 return ApiResult.Success(failures)
             }
@@ -736,12 +785,19 @@ class AppRepository(private val context: Context, private val api: GitHubApi) {
     }
 
 
+    private fun preserveCorrupt(prefs: Preferences, backupKey: Preferences.Key<String>, raw: String) {
+        if (prefs is androidx.datastore.preferences.core.MutablePreferences && prefs[backupKey].isNullOrBlank()) {
+            prefs[backupKey] = raw
+        }
+    }
+
     private fun readSnapshot(prefs: Preferences): ScanSnapshot {
         val raw = prefs[snapshotKey] ?: return ScanSnapshot()
         return try {
             json.decodeFromString(raw)
         } catch (e: Exception) {
-            com.lucas.tickhub.util.AppLogger.e("DataIntegrity", "snapshot JSON corrupt, treating as empty: ${e.message}")
+            preserveCorrupt(prefs, snapshotBackupKey, raw)
+            com.lucas.tickhub.util.AppLogger.e("DataIntegrity", "snapshot JSON corrupt, backed up: ${e.message}")
             ScanSnapshot()
         }
     }
@@ -751,7 +807,8 @@ class AppRepository(private val context: Context, private val api: GitHubApi) {
         return try {
             json.decodeFromString(raw)
         } catch (e: Exception) {
-            com.lucas.tickhub.util.AppLogger.e("DataIntegrity", "rules JSON corrupt, treating as empty: ${e.message}")
+            preserveCorrupt(prefs, rulesBackupKey, raw)
+            com.lucas.tickhub.util.AppLogger.e("DataIntegrity", "rules JSON corrupt, backed up: ${e.message}")
             emptyList()
         }
     }
@@ -761,7 +818,8 @@ class AppRepository(private val context: Context, private val api: GitHubApi) {
         return try {
             json.decodeFromString(raw)
         } catch (e: Exception) {
-            com.lucas.tickhub.util.AppLogger.e("DataIntegrity", "logs JSON corrupt, treating as empty: ${e.message}")
+            preserveCorrupt(prefs, logsBackupKey, raw)
+            com.lucas.tickhub.util.AppLogger.e("DataIntegrity", "logs JSON corrupt, backed up: ${e.message}")
             emptyList()
         }
     }

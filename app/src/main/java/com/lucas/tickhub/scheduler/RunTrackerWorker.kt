@@ -45,7 +45,8 @@ class RunTrackerWorker(appContext: Context, params: WorkerParameters) : Coroutin
         val repoFullName = log?.repoFullName?.takeIf { it.isNotBlank() } ?: rule?.repoFullName.orEmpty()
         val workflowIds = log?.trackWorkflowIds?.takeIf { it.isNotEmpty() }
             ?: rule?.resolvedWorkflowIds().orEmpty()
-        val workflowNames = log?.workflowNames?.takeIf { it.isNotEmpty() }
+        val workflowNames = log?.trackWorkflowNames?.takeIf { it.isNotEmpty() }
+            ?: log?.workflowNames?.takeIf { it.isNotEmpty() }
             ?: listOfNotNull(rule?.workflowName?.takeIf { it.isNotBlank() })
 
         val parts = repoFullName.split("/")

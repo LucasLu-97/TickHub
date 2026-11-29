@@ -43,8 +43,16 @@ object L10n {
     /** Translate a key and substitute {0}, {1}... placeholders (synchronous).
      *  Single pass over the template so a parameter containing "{1}" cannot be
      *  re-substituted by later iterations. */
-    fun tFormat(key: String, args: List<String>): String {
-        val template = tNow(key)
+    fun tFormat(key: String, args: List<String>): String =
+        if (_lang.value == Lang.EN) tFormatEn(key, args) else formatZh(key, args)
+
+    /** Chinese source template (keys are the Chinese strings themselves). */
+    fun formatZh(key: String, args: List<String>): String = substitute(key, args)
+
+    /** Explicit English formatting for Compose recomposition. */
+    fun tFormatEn(key: String, args: List<String>): String = substitute(en[key] ?: key, args)
+
+    private fun substitute(template: String, args: List<String>): String {
         val sb = StringBuilder()
         var i = 0
         while (i < template.length) {
@@ -109,6 +117,11 @@ object L10n {
         "扫描完成，已删除 {0} 条关联规则" to "Scan complete, removed {0} linked rule(s)",
         "扫描完成，删除 {0} 条关联规则，{1} 个仓库读取失败" to "Scan complete, removed {0} linked rule(s), {1} repo(s) failed to read",
         "GitHub 访问频率受限，请稍后再试" to "GitHub rate limit reached, please retry later",
+        "GitHub 访问被拒绝，请检查 Token 或仓库权限" to "GitHub access denied. Check your token or repository permissions.",
+        "通知权限" to "Notification permission",
+        "未允许通知，执行结果、授权过期和节假日刷新提醒都不会显示。" to "Notifications are off. Results, expired login and holiday refresh notices will not be shown.",
+        "去开启通知权限" to "Enable notifications",
+        "打开调试日志" to "Open debug log",
         "GitHub 服务暂时不可用，请稍后再试" to "GitHub service unavailable, please retry later",
         "扫描完成，" to "Scan complete, ",
         " 个仓库的工作流读取失败" to " repos failed to load workflows",
@@ -207,7 +220,7 @@ object L10n {
         "请重新登录以恢复定时触发" to "Please sign in again to restore scheduling",
         "一次性规则的日期不能早于今天" to "One-time date cannot be in the past",
         "一次性规则的日期或时间已过，请选择未来的时间" to "One-time date/time has passed; choose a future time",
-        "、" to ", ",
+        "、" to ", ", "年" to "",
         "中国法定节假日" to "China holidays",
         "仅中国用户需要：开启后拉取节假日数据，支持「法定工作日/节假日」周期。非中国地区不支持此周期。" to "For China only: downloads holiday data to enable workday/holiday schedules. Not supported in other regions.",
         "仓库 " to "Repo ", "工作流 " to "Workflow ", " 工作流" to " workflows", "将立即触发「" to "This will trigger \"",
@@ -215,6 +228,7 @@ object L10n {
         "节假日数据未就绪，请在设置开启「中国法定节假日」" to "Holiday data unavailable — enable China holidays in Settings",
         "等待网络超时（" to "Network wait timed out (", "分钟）" to " min)",
         "网络错误：" to "Network error: ", "解析响应失败：" to "Failed to parse response: ",
+        "网络错误：{0}" to "Network error: {0}", "解析响应失败：{0}" to "Failed to parse response: {0}",
         "仓库名无效：" to "Invalid repo name: ",
         "工作流执行失败（GitHub 结论）" to "Workflow run failed (GitHub conclusion)",
     )

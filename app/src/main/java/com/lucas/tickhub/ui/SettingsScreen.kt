@@ -28,8 +28,13 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
@@ -47,10 +52,29 @@ fun SettingsScreen(vm: SettingsViewModel, onOpenLogs: (() -> Unit)? = null) {
     val runTrack by vm.runTrackingFlow.collectAsState()
     val haptics by vm.hapticsFlow.collectAsState()
     val debugLog by vm.debugLogFlow.collectAsState()
+    // Permission toggles happen in system settings; re-read on every resume.
+    var resumeTick by remember { mutableIntStateOf(0) }
+    val lifecycle = (context as? androidx.activity.ComponentActivity)?.lifecycle
+    DisposableEffect(lifecycle) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) resumeTick++
+        }
+        lifecycle?.addObserver(observer)
+        onDispose { lifecycle?.removeObserver(observer) }
+    }
     val pm = context.getSystemService(PowerManager::class.java)
-    val batteryOptimized = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-        pm?.isIgnoringBatteryOptimizations(context.packageName) != true
-    } else false
+    val batteryOptimized = remember(resumeTick) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            pm?.isIgnoringBatteryOptimizations(context.packageName) != true
+        } else false
+    }
+    val notificationGranted = remember(resumeTick) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            androidx.core.content.ContextCompat.checkSelfPermission(
+                context, android.Manifest.permission.POST_NOTIFICATIONS
+            ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        } else true
+    }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -107,7 +131,7 @@ fun SettingsScreen(vm: SettingsViewModel, onOpenLogs: (() -> Unit)? = null) {
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 val alarmManager = context.getSystemService(android.app.AlarmManager::class.java)
-                val canExact = alarmManager?.canScheduleExactAlarms() == true
+                val canExact = remember(resumeTick) { alarmManager?.canScheduleExactAlarms() == true }
                 Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
                     Column(modifier = Modifier.padding(16.dp)) {
                         Text(t("精确闹钟"), style = MaterialTheme.typography.titleMedium)
@@ -121,6 +145,26 @@ fun SettingsScreen(vm: SettingsViewModel, onOpenLogs: (() -> Unit)? = null) {
                             Spacer(Modifier.height(8.dp))
                             Button(onClick = { com.lucas.tickhub.util.Haptics.tick(context); openExactAlarmSettings(context) }) { Text(t("去开启精确闹钟")) }
                         }
+                    }
+                }
+                Spacer(Modifier.height(16.dp))
+            }
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !notificationGranted) {
+                Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Text(t("通知权限"), style = MaterialTheme.typography.titleMedium)
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            t("未允许通知，执行结果、授权过期和节假日刷新提醒都不会显示。"),
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Button(onClick = {
+                            com.lucas.tickhub.util.Haptics.tick(context)
+                            openNotificationSettings(context)
+                        }) { Text(t("去开启通知权限")) }
                     }
                 }
                 Spacer(Modifier.height(16.dp))
@@ -206,7 +250,14 @@ fun SettingsScreen(vm: SettingsViewModel, onOpenLogs: (() -> Unit)? = null) {
             }
             Spacer(Modifier.height(16.dp))
 
-            Card(modifier = Modifier.fillMaxWidth().clickable { com.lucas.tickhub.util.Haptics.tick(context); onOpenLogs?.invoke() }, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
+            Card(
+                modifier = Modifier.fillMaxWidth().clickable(
+                    role = androidx.compose.ui.semantics.Role.Button,
+                    onClickLabel = t("调试日志")
+                ) { com.lucas.tickhub.util.Haptics.tick(context); onOpenLogs?.invoke() }
+                    .semantics { contentDescription = t("打开调试日志") },
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
+            ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text(t("调试日志"), style = MaterialTheme.typography.titleMedium)
                     Spacer(Modifier.height(4.dp))
@@ -275,4 +326,13 @@ private fun openAppDetails(context: Context) {
         }
         context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
+}
+
+private fun openNotificationSettings(context: Context) {
+    runCatching {
+        val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+            putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+        }
+        context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }.onFailure { openAppDetails(context) }
 }

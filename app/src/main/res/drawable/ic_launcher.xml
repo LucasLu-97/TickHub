@@ -1,5 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- Deprecated legacy drawable icon, replaced by mipmap-anydpi-v26/ic_launcher.xml.
-     Kept as an empty vector because the incremental push script cannot delete remote files. -->
-<vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="1dp" android:height="1dp" android:viewportWidth="1" android:viewportHeight="1" />

@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -34,13 +36,14 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.lucas.tickhub.util.L10n
 import com.lucas.tickhub.util.t
+import com.lucas.tickhub.util.tFormat
 
 @Composable
 fun LoginScreen(state: LoginUiState, vm: AuthViewModel, configured: Boolean) {
     val context = LocalContext.current
     val lang by L10n.lang.collectAsState()
     Column(
-        modifier = Modifier.fillMaxSize().padding(24.dp),
+        modifier = Modifier.fillMaxSize().padding(24.dp).verticalScroll(rememberScrollState()),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
@@ -107,7 +110,7 @@ fun LoginScreen(state: LoginUiState, vm: AuthViewModel, configured: Boolean) {
                         CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                         Spacer(Modifier.padding(8.dp))
                         Text(
-                            if (state.statusKey != null) com.lucas.tickhub.util.L10n.tFormat(state.statusKey!!, state.statusArgs) else t(state.status),
+                            if (state.statusKey != null) tFormat(state.statusKey!!, state.statusArgs) else t(state.status),
                             style = MaterialTheme.typography.bodySmall,
                             textAlign = TextAlign.Center,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -126,9 +129,9 @@ fun LoginScreen(state: LoginUiState, vm: AuthViewModel, configured: Boolean) {
             OutlinedButton(onClick = { vm.startDeviceFlow() }) { Text(t("重新获取设备码")) }
         }
 
-        state.error?.let { err ->
+        (state.errorKey?.let { tFormat(it, state.errorArgs) } ?: state.error?.let { t(it) })?.let { err ->
             Spacer(Modifier.height(16.dp))
-            Text(t(err), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
+            Text(err, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
             Spacer(Modifier.height(8.dp))
             Button(onClick = { vm.startDeviceFlow() }) { Text(t("重试")) }
         }
