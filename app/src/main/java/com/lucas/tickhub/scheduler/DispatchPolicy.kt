@@ -12,6 +12,26 @@ object DispatchPolicy {
     const val RETRY_DELAY_MS = 15 * 60_000L
 
     /**
+     * 同一 plannedAt 的重复 alarm / WorkManager 重投去重窗口。
+     * 必须大于一次 dispatch 的最长耗时加 re-arm 竞态间隔；配合 plannedAt
+     * 相等条件使用，不会误杀下一槽。
+     */
+    const val DUPLICATE_SLOT_WINDOW_MS = 10 * 60_000L
+
+    /**
+     * 是否属于“同一槽最近已成功执行过”的重复自动触发。
+     * manual 永远不抑制；makeup 成功也会抑制同槽的普通 alarm，避免重复签到。
+     */
+    fun isRecentSlotSuccess(
+        isManual: Boolean,
+        succeeded: Boolean,
+        sameSlot: Boolean,
+        firedAt: Long?,
+        now: Long
+    ): Boolean = !isManual && succeeded && sameSlot &&
+        (firedAt ?: 0L) > now - DUPLICATE_SLOT_WINDOW_MS
+
+    /**
      * Whether a triggered retry alarm belongs to an overdue (makeup) slot.
      * Keeping isMakeup=true on retry lets a successful retry continue the
      * serial catch-up chain from the original slot instead of skipping all

@@ -162,4 +162,44 @@ class DispatchPolicyTest {
         // Non-retry alarm: never makeup, regardless of slot age.
         assertFalse(DispatchPolicy.retryIsMakeup(false, now - 3 * 86_400_000L, now))
     }
+
+    @Test
+    fun `same slot recent success suppresses duplicate alarm including 26s gap`() {
+        val firedAt = now - 26_000L // 实测重复间隔：旧 20s 窗口会漏掉
+        assertTrue(
+            DispatchPolicy.isRecentSlotSuccess(
+                isManual = false, succeeded = true, sameSlot = true,
+                firedAt = firedAt, now = now
+            )
+        )
+        // 边界外（10 分钟后）才放行。
+        assertFalse(
+            DispatchPolicy.isRecentSlotSuccess(
+                isManual = false, succeeded = true, sameSlot = true,
+                firedAt = now - DispatchPolicy.DUPLICATE_SLOT_WINDOW_MS - 1,
+                now = now
+            )
+        )
+        // 下一槽（sameSlot=false）不能抑制。
+        assertFalse(
+            DispatchPolicy.isRecentSlotSuccess(
+                isManual = false, succeeded = true, sameSlot = false,
+                firedAt = firedAt, now = now
+            )
+        )
+        // 手动触发永远不抑制后续自动槽。
+        assertFalse(
+            DispatchPolicy.isRecentSlotSuccess(
+                isManual = true, succeeded = true, sameSlot = true,
+                firedAt = firedAt, now = now
+            )
+        )
+        // 失败日志不构成去重依据。
+        assertFalse(
+            DispatchPolicy.isRecentSlotSuccess(
+                isManual = false, succeeded = false, sameSlot = true,
+                firedAt = firedAt, now = now
+            )
+        )
+    }
 }

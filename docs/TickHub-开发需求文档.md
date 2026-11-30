@@ -9,7 +9,7 @@
 | 运行环境 | Android 8.0 / API 26 及以上 |
 | 技术栈 | Kotlin、Jetpack Compose、DataStore、WorkManager、OkHttp、kotlinx.serialization |
 | 发布形态 | GitHub Actions 自动签名 APK，通过 Releases 分发 |
-| 测试 | 59 个 JVM 单测，CI 全量执行 |
+| 测试 | 60 个 JVM 单测，CI 全量执行 |
 
 这份文档描述**当前系统如何工作**，面向接手开发、排障或二次修改的人。用户安装与使用说明以根目录 `README.md` / `README_EN.md` 为准。
 
@@ -329,7 +329,7 @@ git tag v1.0.3 && git push origin v1.0.3
 
 ## 14. 测试
 
-JVM 单测共 59 个，分布在：
+JVM 单测共 60 个，分布在：
 
 - `RuleEngineTest.kt`：基础周期、多时段、漂移、一次性规则校验。
 - `RuleEngineHolidayTest.kt`：法定节假日/工作日、缺数据探测、跨年行为。

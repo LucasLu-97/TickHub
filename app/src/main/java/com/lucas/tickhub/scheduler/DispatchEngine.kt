@@ -47,6 +47,10 @@ class DispatchEngine(
          *  不能为同一规则并行启动多条链，否则各自从 depth=0 开始会绕过
          *  MAX_SERIAL_CATCHUP。链结束或达上限时移除。 */
         private val catchUpInProgress = ConcurrentHashMap.newKeySet<String>()
+
+        /** 进程内同槽在途标记：alarm 与 re-arm 交错产生两条 WorkManager 任务时，
+         *  第二条在业务层直接跳过，避免 TOCTOU（都还没写成功日志）重复 dispatch。 */
+        private val dispatchingSlots = ConcurrentHashMap.newKeySet<String>()
     }
 
     suspend fun markRunning(ruleId: String, startAt: Long) = repository.markRunning(ruleId, startAt)
@@ -91,6 +95,13 @@ class DispatchEngine(
 
     /** Execute a rule dispatch. Returns the resulting status. */
     suspend fun execute(ruleId: String, isMakeup: Boolean, plannedAt: Long, advance: Boolean = true, chainDepth: Int = 0): TriggerStatus {
+        // 同槽在途去重：手动触发（advance=false）永远放行；自动槽在同一进程
+        // 内只允许一条链执行，挡住 alarm 重投/re-arm 交错造成的并发双 dispatch。
+        val slotKey = "$ruleId:$plannedAt"
+        if (advance && !dispatchingSlots.add(slotKey)) {
+            AppLogger.w("Engine", "slot already dispatching rule=${ruleId.take(8)} slot=$plannedAt -> skip")
+            return TriggerStatus.SKIPPED
+        }
         // 补跑链（catchUpMissed / 迟到普通槽 / retry 闹钟）占用进程内标记，
         // catchUpMissed 看到标记就不会再为同一规则另起一条链。
         if (isMakeup && chainDepth == 0) catchUpInProgress.add(ruleId)
@@ -101,6 +112,7 @@ class DispatchEngine(
             // 链要么已入队下一槽（保留标记），要么在此结束：成功、失败、
             // 提前返回、达上限都要释放，否则会永久挡住后续 catchUp。
             if (isMakeup && !chainContinues) catchUpInProgress.remove(ruleId)
+            dispatchingSlots.remove(slotKey)
         }
     }
 
@@ -121,22 +133,26 @@ class DispatchEngine(
             AppLogger.w("Engine", "rule=${ruleId.take(8)} status=${rule.status} -> skip dispatch")
             return TriggerStatus.SKIPPED
         }
-        // M4: dedupe a scheduled alarm firing twice in the same 20s window.
+        // 同一 plannedAt 的重复 alarm / WorkManager 重投去重。
         // CRITICAL: only count AUTOMATIC logs. A manual "trigger now" success
         // must NOT suppress the following scheduled slot — doing so stranded
         // the slot until catchUp (and lost the check-in if the app stayed shut).
-        // Makeup logs are also excluded from suppressing automatic runs.
+        // 窗口放大到 10 分钟但限定 plannedAt 相等，能挡住实测 26 秒间隔的重复
+        // 投递，又不会吞掉 05:00 / 18:30 这样的下一槽。
+        val now = System.currentTimeMillis()
         val recentAutoSuccess = repository.getLogsOnce().any {
-            it.ruleId == ruleId && !it.isManual && !it.isMakeup &&
-                (it.status == TriggerStatus.SUCCESS || it.status == TriggerStatus.MAKEUP) &&
-                // 只抑制同一槽的重复 alarm：不同槽的成功日志不能吞掉本次调度。
-                it.plannedAt == plannedAt &&
-                (it.firedAt ?: 0L) > System.currentTimeMillis() - 20_000L
+            DispatchPolicy.isRecentSlotSuccess(
+                isManual = it.isManual,
+                succeeded = it.status == TriggerStatus.SUCCESS || it.status == TriggerStatus.MAKEUP,
+                sameSlot = it.ruleId == ruleId && it.plannedAt == plannedAt,
+                firedAt = it.firedAt,
+                now = now
+            )
         }
         // Dedupe ONLY automatic scheduled runs. A manual "trigger now" must
         // always execute even if an automatic run happened seconds ago.
-        if (recentAutoSuccess && !isMakeup && advance) {
-            AppLogger.w("Engine", "rule=${ruleId.take(8)} auto-dispatched within 20s -> skip duplicate")
+        if (recentAutoSuccess && advance) {
+            AppLogger.w("Engine", "rule=${ruleId.take(8)} same slot dispatched recently -> skip duplicate")
             return TriggerStatus.SKIPPED
         }
         // P0 guard: a holiday rule's "probe" slot was scheduled while calendar
