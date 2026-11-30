@@ -4,18 +4,21 @@
     android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24">
-    <!-- 6 齿简约线条齿轮：外轮廓收缩到约 16x17 单位，和仓库/规则/历史三个
-         tab 图标的视觉大小一致；1.6 描边沿用现有描边重量。 -->
+    <!-- Lucide "settings" (ISC), official 24x24 outline path. 6-tooth gear,
+         centered circle, round caps; stroke slightly tuned to match the other
+         tab icons. Source: https://lucide.dev/icons/settings -->
     <path
         android:fillColor="@android:color/transparent"
         android:strokeColor="@android:color/white"
-        android:strokeWidth="1.6"
+        android:strokeWidth="1.8"
         android:strokeLineCap="round"
         android:strokeLineJoin="round"
-        android:pathData="M12,3.4 C13.56,3.4 13.78,5.34 15.55,6.28 C17.32,7.23 19.27,6.44 20.05,7.7 C20.84,8.96 19.1,10.11 19.1,12 C19.1,13.89 20.84,15.04 20.05,16.3 C19.27,17.56 17.32,16.77 15.55,17.72 C13.78,18.66 13.56,20.6 12,20.6 C10.44,20.6 10.22,18.66 8.45,17.72 C6.68,16.77 4.73,17.56 3.95,16.3 C3.16,15.04 4.9,13.89 4.9,12 C4.9,10.11 3.16,8.96 3.95,7.7 C4.73,6.44 6.68,7.23 8.45,6.28 C10.22,5.34 10.44,3.4 12,3.4 Z" />
+        android:pathData="M9.671,4.136a2.34,2.34 0 0 1 4.659,0 2.34,2.34 0 0 0 3.319,1.915 2.34,2.34 0 0 1 2.33,4.033 2.34,2.34 0 0 0 0,3.831 2.34,2.34 0 0 1 -2.33,4.033 2.34,2.34 0 0 0 -3.319,1.915 2.34,2.34 0 0 1 -4.659,0 2.34,2.34 0 0 0 -3.32,-1.915 2.34,2.34 0 0 1 -2.33,-4.033 2.34,2.34 0 0 0 0,-3.831A2.34,2.34 0 0 1 6.35,6.051a2.34,2.34 0 0 0 3.319,-1.915" />
     <path
         android:fillColor="@android:color/transparent"
         android:strokeColor="@android:color/white"
-        android:strokeWidth="1.6"
-        android:pathData="M12,15.5A3.5,3.5 0 1 0 12,8.5A3.5,3.5 0 1 0 12,15.5Z" />
+        android:strokeWidth="1.8"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M15,12A3,3 0 1 1 9,12A3,3 0 1 1 15,12Z" />
 </vector>
