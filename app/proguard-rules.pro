@@ -7,9 +7,9 @@
 # No global -dontwarn: targeted rules below cover the known noisy libraries.
 
 # ---- kotlinx.serialization (generated serializers / companions) ----
-# SettingsState reads serialized rules/logs synchronously at construction. If R8
-# strips the generated $$serializer or its descriptor classes, that read throws
-# immediately and the app flash-crashes on launch. Use the official rule set.
+# 1.0.5 曾把 data.** 整包 keep 收窄，结果首次扫描写入 JSON 后再反序列化时
+# 触发序列化类缺失，表现为“扫描后闪退、之后一进仓库页就闪退”。体积收益
+# 远小于正确性风险，恢复整包 keep。精确规则保留，便于将来有仪器化测试后再收窄。
 -keepattributes *Annotation*, InnerClasses, Signature, Exceptions
 -dontnote kotlinx.serialization.AnnotationsKt
 -keepclassmembers class kotlinx.serialization.json.** {
@@ -26,17 +26,25 @@
     *** Companion;
     kotlinx.serialization.KSerializer serializer(...);
 }
+# 必须保留所有数据模型成员：Kotlin serialization 在首次真正写入/读取 JSON
+# 时才用到部分字段，shrink 在编译期看不出来。
+-keep class com.lucas.tickhub.data.** { *; }
+
 # Enums referenced by name from serialized state.
 -keepclassmembers enum * {
     public static **[] values();
     public static ** valueOf(java.lang.String);
 }
 
-# ---- DataStore / coroutines: silence known warnings only ----
+# ---- DataStore / coroutines: keep framework-instantiated internals ----
+# 同属 1.0.5 回归防线：DataStore 内部反射类不能靠 consumer rules 猜。
+-keep class androidx.datastore.** { *; }
 -dontwarn androidx.datastore.**
 -dontwarn kotlinx.coroutines.**
 
-# ---- WorkManager / Room: only framework-instantiated entry points ----
+# ---- WorkManager / Room: restore broad keeps for runtime safety ----
+-keep class androidx.work.impl.** { *; }
+-keep class androidx.room.** { *; }
 # WorkManager 2.x pulls Room in transitively and reflectively constructs
 # WorkDatabase_Impl (Room-generated). WorkManagerInitializer reflectively calls
 # its no-arg constructor before Application.onCreate. Keep those exact classes,

@@ -139,10 +139,8 @@ jobs:
             '-keep class * extends androidx.work.ListenableWorker { *; }'; do
             tr -d '\r' < app/proguard-rules.pro | grep -Fxq -- "$rule" || { echo "MISSING keep rule: $rule"; exit 1; }
           done
-          # 收窄防线：禁止整包 keep 回潮（序列化 serializer/companion 仍单独校验）。
-          if tr -d '\r' < app/proguard-rules.pro | grep -Eq '^-keep class (com\.lucas\.tickhub\.data|androidx\.datastore|androidx\.work\.impl|androidx\.room)\.\*\* \{ \*; \}'; then
-            echo "Broad keep rule present; keep rules must stay precise"; exit 1
-          fi
+          # 1.0.5 经验：data/datastore/work/room 的整包 keep 是运行时必需的
+          # 安全底线，不再禁止回潮；体积优化必须让位于扫描/反序列化正确性。
           echo "R8 keep rules present"
 
       - name: Build release APK (R8; dev-build aware)

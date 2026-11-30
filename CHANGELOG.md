@@ -1,5 +1,14 @@
 # 更新日志
 
+## [1.0.6] - 2026-11-30
+
+### 修复
+
+- 扫描后闪退：恢复 `data.**` / `androidx.datastore.**` / `androidx.work.impl.**` / `androidx.room.**` 的安全 keep；1.0.5 的过度收窄会让首次扫描写入 JSON 后反序列化失败，导致扫描完闪退、此后一进仓库页就闪退。
+- 冷启动阻塞：移除 `SettingsState` 构造期的 `runBlocking`，stateIn 改用安全默认值并由 DataStore Flow 异步回灌。
+- 权限声明：恢复 app 清单里的 `WAKE_LOCK` 显式声明，不再只依赖 WorkManager AAR 合并。
+- 构建防线：移除“禁止整包 keep”的 CI 断言，避免再次为体积牺牲运行时正确性。
+
 ## [1.0.5] - 2026-11-30
 
 ### 修复

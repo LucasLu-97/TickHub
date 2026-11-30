@@ -20,14 +20,13 @@ class SettingsState(
     private val repository: AppRepository,
     private val scope: CoroutineScope
 ) {
-    // ONE synchronous read at construction seeds the stateIn initial values.
-    // Still far cleaner than the old runBlocking + 4 hand-written mirrors:
-    // one read here, then stateIn mirrors every later DataStore change.
-    private val initial = runCatching {
-        kotlinx.coroutines.runBlocking { repository.readInitialPrefsOnce() }
-    }.getOrDefault(com.lucas.tickhub.repository.InitialPrefs())
+    // 冷启动不能用 runBlocking 读 DataStore：1.0.5 把它从 TickHubApp 挪到这里，
+    // 相当于把主线程阻塞原样保留。stateIn 的 initialValue 用安全默认值，
+    // 真实值由 DataStore Flow 在订阅后异步回灌；haptics/debugLog 由下面的
+    // 常驻 collect 校正，其他状态由 Compose 收集时回灌。
+    private val initial = com.lucas.tickhub.repository.InitialPrefs()
 
-    init { Haptics.enabled = initial.haptics } // correct value before first compose/click
+    init { Haptics.enabled = initial.haptics }
 
     // 按需收集：最后一个订阅者离开 5s 后释放 DataStore 监听。
     val themeMode: StateFlow<Int> = repository.themeMode.stateIn(
