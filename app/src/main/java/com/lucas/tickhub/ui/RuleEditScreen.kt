@@ -240,15 +240,21 @@ fun RuleEditScreen(
                             errorKey = "所选工作流不可用，请返回仓库页重新勾选"
                         } else {
                             val originalIds = existing?.resolvedWorkflowIds()?.toSet() ?: emptySet()
+                            // 按仓库拆分原始 workflowIds：多仓库规则里每个仓库只拿自己的子集，
+                            // 不能拿全量 originalIds 去和各仓库分组比较，否则会误清 retry。
+                            val originalByRepo = workflows.filter { it.id in originalIds }
+                                .groupBy { it.repoId }
+                                .mapValues { (_, wfs) -> wfs.map { it.id }.toSet() }
                             // split by repo: one rule per repo, each with its own workflows
                             val grouped = chosen.groupBy { it.repoId }
-                            val workflowSetChanged = existing != null &&
-                                grouped.values.any { wfs -> wfs.map { it.id }.toSet() != originalIds }
+                            // 所有分组的并集才是当前完整工作流集合，用它和原始全集比较
+                            val currentIds = chosen.map { it.id }.toSet()
+                            val workflowSetChanged = existing != null && currentIds != originalIds
                             val rules = grouped.map { (repoId, wfs) ->
-                                // 工作流集合变了，旧的失败工作流清单/重试时刻不再适用；
-                                // 没变则原样保留，避免改个名称就把重试状态清掉。
+                                // 只与本仓库原始子集比较：没变则原样保留，避免改个名称
+                                // （或编辑多仓库规则中的其它仓库）把重试状态清掉。
                                 val retryChanged = existing != null &&
-                                    wfs.map { it.id }.toSet() != originalIds
+                                    wfs.map { it.id }.toSet() != (originalByRepo[repoId] ?: emptySet())
                                 // ONCE 规则改到未来日期后重新启用，否则 COMPLETED 永远不会再触发。
                                 val status = if (type == RuleType.ONCE &&
                                     existing?.status == RuleStatus.COMPLETED &&

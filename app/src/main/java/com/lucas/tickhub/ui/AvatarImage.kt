@@ -21,12 +21,18 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
 
-/** Process-wide bounded LRU cache (50 avatars ≈ a few MB) with sampling.
+/** 顶层共享 client：与 GitHubApi 复用连接池/TLS，避免每次下载新建实例。 */
+private val AVATAR_HTTP_CLIENT: OkHttpClient by lazy {
+    com.lucas.tickhub.network.GitHubApi().sharedClient()
+}
+
+/** Process-wide bounded LRU cache (sampled 128px avatars) with sampling.
  *  Avoids the unbounded growth of a plain ConcurrentHashMap on long sessions. */
 private object AvatarCache {
     private const val TARGET_PX = 128 // 36dp 显示约 108px，采样到 128px 足够清晰
-    private val maxKb = (Runtime.getRuntime().maxMemory() / 1024 / 16).toInt().coerceAtMost(8 * 1024) // ≤8MB or 1/16 heap
+    private val maxKb = (Runtime.getRuntime().maxMemory() / 1024 / 16).toInt().coerceAtMost(2 * 1024) // ≤2MB or 1/16 heap
     private val lru = object : android.util.LruCache<String, android.graphics.Bitmap>(maxKb) {
         override fun sizeOf(key: String, value: android.graphics.Bitmap): Int =
             value.byteCount / 1024 // size in KB, matches maxKb
@@ -58,26 +64,19 @@ fun AvatarImage(url: String?, name: String, modifier: Modifier = Modifier) {
     val bitmapState = remember(url) { mutableStateOf<android.graphics.Bitmap?>(url?.let { AvatarCache.get(it) }) }
 
     LaunchedEffect(url) {
-        // Clear immediately so a stale avatar from a previous url can't linger.
-        bitmapState.value = url?.let { AvatarCache.get(it) }
         if (url.isNullOrBlank()) return@LaunchedEffect
-        val cached = AvatarCache.get(url)
-        if (cached != null) {
-            bitmapState.value = cached
-            return@LaunchedEffect
-        }
+        // 缓存命中已在 remember(url) 初始化时完成，这里不再重复 get。
         val bmp = withContext(Dispatchers.IO) {
             runCatching {
-                // Reuse the shared OkHttp client (connection pool + 10s timeouts)
-                // instead of URL.openStream() which has no timeout and can hang a
-                // thread indefinitely on a slow network.
                 val request = okhttp3.Request.Builder().url(url).build()
-                com.lucas.tickhub.network.GitHubApi().sharedClient().newCall(request).execute().use { resp ->
+                AVATAR_HTTP_CLIENT.newCall(request).execute().use { resp ->
                     if (!resp.isSuccessful) null
                     else resp.body?.bytes()?.let { AvatarCache.decodeSampled(it) }
                 }
             }.getOrNull()
         }
+        // url 可能在下载期间切换：已取消的协程不能再写回状态。
+        if (!isActive) return@LaunchedEffect
         if (bmp != null) {
             AvatarCache.put(url, bmp)
             bitmapState.value = bmp
@@ -89,9 +88,10 @@ fun AvatarImage(url: String?, name: String, modifier: Modifier = Modifier) {
         contentAlignment = Alignment.Center
     ) {
         val bmp = bitmapState.value
-        if (bmp != null) {
+        val imageBitmap = remember(bmp) { bmp?.asImageBitmap() }
+        if (imageBitmap != null) {
             Image(
-                bitmap = bmp.asImageBitmap(),
+                bitmap = imageBitmap,
                 contentDescription = t("头像"),
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.size(36.dp).clip(CircleShape)

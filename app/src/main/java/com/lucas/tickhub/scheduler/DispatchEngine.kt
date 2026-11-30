@@ -64,8 +64,11 @@ class DispatchEngine(
      */
     suspend fun catchUpMissed(): Int {
         val now = System.currentTimeMillis()
-        val rules = repository.getRulesOnce().filter { it.status == RuleStatus.ENABLED }
-        val logs = repository.getLogsOnce()
+        // 一次快照读取：rules/logs/snapshot/runTracking/runningStart 全部同源，
+        // 避免多次 DataStore 读取之间出现规则状态漂移。
+        val snap = repository.readDispatchSnapshot()
+        val rules = snap.rules.filter { it.status == RuleStatus.ENABLED }
+        val logs = snap.logs
         var count = 0
         for (rule in rules) {
             val base = rule.nextFireAt ?: continue
@@ -121,7 +124,10 @@ class DispatchEngine(
         ruleId: String, isMakeup: Boolean, plannedAt: Long,
         advance: Boolean, chainDepth: Int, onChainContinues: () -> Unit
     ): TriggerStatus {
-        val rule = repository.getRuleOnce(ruleId)
+        // 单次快照替代原先的 getRuleOnce/getLogsOnce/getSnapshotOnce/
+        // isRunTrackingEnabledOnce/runningStartOnce —— 全部取自同一份一致性视图。
+        val snap = repository.readDispatchSnapshot()
+        val rule = snap.rules.firstOrNull { it.id == ruleId }
         if (rule == null) {
             AppLogger.e("Engine", "rule not found: ${ruleId.take(8)}")
             return TriggerStatus.FAILED
@@ -140,7 +146,7 @@ class DispatchEngine(
         // 窗口放大到 10 分钟但限定 plannedAt 相等，能挡住实测 26 秒间隔的重复
         // 投递，又不会吞掉 05:00 / 18:30 这样的下一槽。
         val now = System.currentTimeMillis()
-        val recentAutoSuccess = repository.getLogsOnce().any {
+        val recentAutoSuccess = snap.logs.any {
             DispatchPolicy.isRecentSlotSuccess(
                 isManual = it.isManual,
                 succeeded = it.status == TriggerStatus.SUCCESS || it.status == TriggerStatus.MAKEUP,
@@ -190,13 +196,14 @@ class DispatchEngine(
         val workflowIds = DispatchPolicy.retryWorkflowSubset(
             rule.resolvedWorkflowIds(), rule.retryFailedWfIds, isRetry
         )
-        AppLogger.i("Engine", "execute rule=${ruleId.take(8)} wfs=${workflowIds.size} retry=$isRetry repo=${rule.repoFullName} makeup=$isMakeup")
+        // 调试日志不写仓库全名/用户名（私有仓库名属于敏感信息）。
+        AppLogger.i("Engine", "execute rule=${ruleId.take(8)} wfs=${workflowIds.size} retry=$isRetry makeup=$isMakeup")
         if (workflowIds.isEmpty()) {
             // No workflow selected: retrying 5 times over 75min is pure noise.
             AppLogger.w("Engine", "rule=${ruleId.take(8)} has no workflows -> advance directly")
             // Respect the caller's advance flag: a manual trigger on a rule with
             // no workflows must not consume the planned slot either.
-            val transition = buildTransition(rule, plannedAt, allSuccess = true, advance = advance, emptyList(), null, if (isMakeup) plannedAt else null)
+            val transition = buildTransition(rule, plannedAt, allSuccess = true, advance = advance, emptyList(), null, if (isMakeup) plannedAt else null, snap.logs)
             val log = com.lucas.tickhub.data.TriggerLog(
                 id = java.util.UUID.randomUUID().toString(), ruleId = rule.id,
                 workflowName = rule.workflowName, workflowNames = rule.workflowNames,
@@ -212,17 +219,18 @@ class DispatchEngine(
         if (token == null) {
             AppLogger.e("Engine", "token missing -> retry (user may re-login)")
             commitInfraFailure(rule, plannedAt, isMakeup, TriggerStatus.SKIPPED,
-                "未登录，token 缺失", "未登录，token 缺失", emptyList(), permanent = false, advance = advance)
+                "未登录，token 缺失", "未登录，token 缺失", emptyList(), permanent = false, advance = advance, logs = snap.logs)
             return TriggerStatus.FAILED
         }
 
-        val waitMinutes = repository.getNetworkWaitMinutesOnce()
+        // 固定上限，直接取常量，不再额外读一次 repository。
+        val waitMinutes = AppRepository.NETWORK_WAIT_MINUTES
         AppLogger.d("Engine", "network check start (timeout=${waitMinutes}min)")
         val networkOk = waitForNetwork(waitMinutes)
         AppLogger.i("Engine", "network ready=$networkOk")
         if (!networkOk) {
             commitInfraFailure(rule, plannedAt, isMakeup, TriggerStatus.SKIPPED,
-                "等待网络超时（${waitMinutes}分钟）", "等待网络超时（{0}分钟）", listOf("$waitMinutes"), permanent = false, advance = advance)
+                "等待网络超时（${waitMinutes}分钟）", "等待网络超时（{0}分钟）", listOf("$waitMinutes"), permanent = false, advance = advance, logs = snap.logs)
             return TriggerStatus.FAILED
         }
 
@@ -232,14 +240,14 @@ class DispatchEngine(
         // parse owner/repo from "owner/repo"
         val parts = rule.repoFullName.split("/")
         if (parts.size != 2) {
-            AppLogger.e("Engine", "invalid repo name: ${rule.repoFullName}")
+            AppLogger.e("Engine", "invalid repo name configured -> permanent failure")
             commitInfraFailure(rule, plannedAt, isMakeup, TriggerStatus.FAILED,
-                "仓库名无效：${rule.repoFullName}", "仓库名无效：{0}", listOf(rule.repoFullName), permanent = true, advance = advance)
+                "仓库名无效：${rule.repoFullName}", "仓库名无效：{0}", listOf(rule.repoFullName), permanent = true, advance = advance, logs = snap.logs)
             return TriggerStatus.FAILED
         }
 
         // Use the repo's actual default branch (not a hard-coded "main").
-        val ref = repository.getSnapshotOnce().repos.firstOrNull { it.fullName == rule.repoFullName }?.defaultBranch?.takeIf { it.isNotBlank() } ?: "main"
+        val ref = snap.snapshot.repos.firstOrNull { it.fullName == rule.repoFullName }?.defaultBranch?.takeIf { it.isNotBlank() } ?: "main"
 
         // dispatch every selected workflow (concurrently via coroutines), all must succeed
         // 响应丢失探测的时间锚点：必须在 POST 之前记录，且所有重试共用同一锚点，
@@ -321,7 +329,7 @@ class DispatchEngine(
         // The "execution result notification" switch also gates tracking itself:
         // turning it off avoids the whole ~5h polling chain and its DataStore
         // writes — a real power saving, not just silence.
-        val startTracking = allSuccess && parts.size == 2 && repository.isRunTrackingEnabledOnce()
+        val startTracking = allSuccess && parts.size == 2 && snap.runTracking
         val logId = java.util.UUID.randomUUID().toString()
         val log = com.lucas.tickhub.data.TriggerLog(
             id = logId,
@@ -349,12 +357,12 @@ class DispatchEngine(
                 val idToName = rule.resolvedWorkflowIds().zip(rule.workflowNames).toMap()
                 workflowIds.mapNotNull { idToName[it] }
             } else emptyList(),
-            durationMs = System.currentTimeMillis() - (repository.runningStartOnce(rule.id) ?: System.currentTimeMillis())
+            durationMs = System.currentTimeMillis() - (snap.runningStart ?: System.currentTimeMillis())
         )
 
         // CRITICAL: compute the rule transition BEFORE the atomic commit, then write
         // log + rule state in ONE transaction. No "log written but slot stranded" window.
-        val transition = buildTransition(rule, plannedAt, allSuccess, advance, failedWfIds, httpCode, if (isMakeup) plannedAt else null)
+        val transition = buildTransition(rule, plannedAt, allSuccess, advance, failedWfIds, httpCode, if (isMakeup) plannedAt else null, snap.logs)
         val updated = repository.commitDispatchOutcome(log, startTracking, rule.id, transition)
 
         if (startTracking) {
@@ -398,7 +406,7 @@ class DispatchEngine(
     private suspend fun commitInfraFailure(
         rule: Rule, plannedAt: Long, isMakeup: Boolean,
         status: TriggerStatus, errorMessage: String, errorKey: String, errorArgs: List<String>,
-        permanent: Boolean, advance: Boolean
+        permanent: Boolean, advance: Boolean, logs: List<TriggerLog>
     ) {
         val log = com.lucas.tickhub.data.TriggerLog(
             id = java.util.UUID.randomUUID().toString(), ruleId = rule.id,
@@ -428,7 +436,7 @@ class DispatchEngine(
             // Transient infra: retry without touching the dispatch FAIL budget,
             // but cap infra retries (M1) so a missing token/never-returning
             // network cannot wake the device every 15min forever.
-            val infraAttempts = repository.getLogsOnce().count {
+            val infraAttempts = logs.count {
                 it.ruleId == rule.id && it.plannedAt == plannedAt && it.status == TriggerStatus.SKIPPED
             }
             if (!DispatchPolicy.shouldRetryInfra(infraAttempts)) {
@@ -456,7 +464,7 @@ class DispatchEngine(
      *  atomic commit so log + rule update happen in one DataStore transaction. */
     private suspend fun buildTransition(
         rule: Rule, plannedAt: Long, allSuccess: Boolean, advance: Boolean, failedWfIds: List<Long>,
-        httpCode: Int? = null, makeupSlot: Long? = null
+        httpCode: Int? = null, makeupSlot: Long? = null, logs: List<TriggerLog> = emptyList()
     ): com.lucas.tickhub.repository.DispatchTransition {
         if (allSuccess) {
             if (!advance) {
@@ -497,7 +505,7 @@ class DispatchEngine(
             )
         }
         // Failure: retry ONLY the failed workflows of the same slot.
-        return buildRetryTransition(rule, plannedAt, failedWfIds, httpCode)
+        return buildRetryTransition(rule, plannedAt, failedWfIds, httpCode, logs)
     }
 
     /** Compute the transition that advances to the next slot (or COMPLETED). */
@@ -514,7 +522,8 @@ class DispatchEngine(
     }
 
     private suspend fun buildRetryTransition(
-        rule: Rule, plannedAt: Long, failedWfIds: List<Long>, httpCode: Int? = null
+        rule: Rule, plannedAt: Long, failedWfIds: List<Long>, httpCode: Int? = null,
+        logs: List<TriggerLog> = emptyList()
     ): com.lucas.tickhub.repository.DispatchTransition {
         // M2: permanent HTTP errors must not burn 5 retries over 75 minutes.
         // 401 = token revoked (needs re-login), 404/422 = bad config.
@@ -533,7 +542,7 @@ class DispatchEngine(
             AppLogger.w("Engine", "rule=${rule.id.take(8)} permanent HTTP $httpCode -> advance")
             return advanceTransition(rule)
         }
-        val failCount = repository.getLogsOnce().count {
+        val failCount = logs.count {
             it.ruleId == rule.id && it.plannedAt == plannedAt && it.status == TriggerStatus.FAILED
         }
         if (!DispatchPolicy.shouldRetry(failCount)) {
@@ -572,11 +581,13 @@ class DispatchEngine(
     /** Called when execute() throws unexpectedly: log the failure and use the
      *  same persisted retry path so the slot is not silently lost. */
     suspend fun handleException(ruleId: String, plannedAt: Long, isMakeup: Boolean, advance: Boolean, e: Exception) {
-        val rule = repository.getRuleOnce(ruleId) ?: return
+        // 与 executeImpl 一样使用单次快照，异常路径也不再多次全量读 DataStore。
+        val snap = repository.readDispatchSnapshot()
+        val rule = snap.rules.firstOrNull { it.id == ruleId } ?: return
         // If the outcome was already committed (log+rule) before the exception
         // (e.g. tracker enqueue failed), do NOT re-dispatch — that would be a
         // duplicate check-in. The atomic commit guarantees consistency already.
-        val alreadyCommitted = repository.getLogsOnce().any {
+        val alreadyCommitted = snap.logs.any {
             it.ruleId == ruleId && it.plannedAt == plannedAt &&
                 (it.status == TriggerStatus.SUCCESS || it.status == TriggerStatus.MAKEUP)
         }
@@ -606,7 +617,7 @@ class DispatchEngine(
                 rule.retryFailedWfIds
             else
                 rule.resolvedWorkflowIds()
-            buildRetryTransition(rule, plannedAt, subset)
+            buildRetryTransition(rule, plannedAt, subset, logs = snap.logs)
         }
         val updated = repository.commitDispatchOutcome(log, false, ruleId, transition)
         updated?.let { postCommitSchedule(it, transition) }

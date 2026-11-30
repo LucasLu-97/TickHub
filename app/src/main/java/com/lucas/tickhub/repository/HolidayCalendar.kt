@@ -8,6 +8,8 @@ import com.lucas.tickhub.data.HolidayYearData
 import com.lucas.tickhub.network.ApiResult
 import com.lucas.tickhub.network.GitHubApi
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
 import java.time.LocalDate
 
@@ -29,7 +31,20 @@ object HolidayCalendar {
 
     private val json = Json { ignoreUnknownKeys = true }
 
-    private suspend fun readAll(context: Context): MutableList<HolidayYearData> {
+    // 进程缓存带版本号：每次成功写盘 +1。读缓存命中后不再重复读 DataStore；
+    // 写盘与回填在同一把锁内完成，refresh 成功后 load 立即看到新值且不会竞态。
+    private data class Cache(val version: Long, val data: List<HolidayYearData>)
+    private val cacheMutex = Mutex()
+    private var cache: Cache? = null
+
+    // 供无 Context 参数的一次性读取使用；由 Application / Repository 初始化。
+    @Volatile
+    private var appContext: Context? = null
+    fun init(context: Context) {
+        if (appContext == null) appContext = context.applicationContext
+    }
+
+    private suspend fun readFromDisk(context: Context): MutableList<HolidayYearData> {
         val raw = context.holidayDataStore.data.first()[KEY_HOLIDAY_DATA]
         if (raw.isNullOrBlank()) return mutableListOf()
         return try {
@@ -39,8 +54,32 @@ object HolidayCalendar {
         }
     }
 
-    /** 每次都从 DataStore 读，不保留内存缓存：refresh 写入后 load 立即看到新值，
-     *  彻底消除 refresh/load 的缓存竞态，无需额外加锁。 */
+    private suspend fun readAll(context: Context): MutableList<HolidayYearData> = cacheMutex.withLock {
+        cache?.let { return@withLock it.data.toMutableList() }
+        // 缓存未命中：在锁内读盘并回填，避免并发刷新时旧快照覆盖新值。
+        val fromDisk = readFromDisk(context)
+        cache = Cache((cache?.version ?: 0L) + 1, fromDisk)
+        fromDisk.toMutableList()
+    }
+
+    /**
+     * 一次读取返回 [year, year+1] 两年数据；缺失的年份返回空数据，
+     * 由调用方按普通日历兜底。用进程缓存避免重复读盘。
+     */
+    suspend fun loadYears(context: Context, year: Int): Map<Int, HolidayYearData> {
+        val all = readAll(context)
+        return listOf(year, year + 1).associateWith { y ->
+            all.firstOrNull { it.year == y } ?: HolidayYearData(y, emptyList())
+        }
+    }
+
+    /** 调度侧便捷入口：使用进程初始化时保存的 Context。 */
+    suspend fun loadYears(year: Int): Map<Int, HolidayYearData> {
+        val ctx = appContext
+        if (ctx == null) return listOf(year, year + 1).associateWith { HolidayYearData(it, emptyList()) }
+        return loadYears(ctx, year)
+    }
+
     suspend fun load(context: Context, year: Int): HolidayYearData {
         val found = readAll(context).firstOrNull { it.year == year }
         // No bundled fallback: holiday data only exists after the user opts in
@@ -99,11 +138,15 @@ object HolidayCalendar {
             val newFetched = (fetched + fetchedYears)
                 .filter { it.toIntOrNull() in keepRange }
                 .joinToString(",")
-            context.holidayDataStore.edit { p ->
-                p[KEY_HOLIDAY_DATA] = json.encodeToString(pruned)
-                p[KEY_HOLIDAY_FETCHED_FOR] = newFetched
+            // 写盘与缓存回填共用同一把锁：refresh 返回后任何 load 都能立刻
+            // 看到新版本，也不会出现“写盘成功但缓存还是旧值”的窗口。
+            cacheMutex.withLock {
+                context.holidayDataStore.edit { p ->
+                    p[KEY_HOLIDAY_DATA] = json.encodeToString(pruned)
+                    p[KEY_HOLIDAY_FETCHED_FOR] = newFetched
+                }
+                cache = Cache((cache?.version ?: 0L) + 1, pruned)
             }
-            // 无内存缓存：写盘后下一次 load 自然读到最新数据。
         }
         // ok = at least the CURRENT year has usable data (next year may be unpublished
         // until mid-December — that alone is not a failure worth notifying).

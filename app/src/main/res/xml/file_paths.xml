@@ -3,6 +3,7 @@
     <!-- NOTE: `path` must be a DIRECTORY, not a file name. A previous
          `path="tickhub-debug.log"` made FileProvider treat the file name as a
          directory and fail with "Failed to find configured root that contains
-         /data/data/...". getUriForFile only grants the single log URI. -->
-    <files-path name="logs" path="." />
+         /data/data/...". getUriForFile only grants the single log URI.
+         日志文件写入 filesDir/logs/，因此这里指向 logs 子目录，而不是 filesDir 根。 -->
+    <files-path name="logs" path="logs" />
 </paths>

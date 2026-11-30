@@ -66,6 +66,20 @@ fun isRateLimitedError(
         text.contains("rate limit exceeded", ignoreCase = true)
 }
 
+/**
+ * 设备码轮询的终态错误码纯函数（JVM 可单测）：这些错误不会随重试自行恢复，
+ * 必须立即停止轮询并提示用户；null/空串/未知码均按可重试处理。
+ */
+fun tokenPollTerminal(error: String?): Boolean = when (error?.trim()?.lowercase()) {
+    "expired_token", "expired",
+    "access_denied",
+    "invalid_client",
+    "unsupported_grant_type",
+    "incorrect_client_credentials",
+    "device_flow_disabled" -> true
+    else -> false
+}
+
 class GitHubApi {
 
     companion object {
@@ -140,7 +154,8 @@ class GitHubApi {
                     is ApiResult.Success -> {
                         val d = result.data
                         if (!d.error.isNullOrBlank()) {
-                            ApiResult.Error(d.errorDescription ?: d.error)
+                            val reason = d.errorDescription ?: d.error
+                            ApiResult.Error(reason, errorKey = reason)
                         } else ApiResult.Success(d)
                     }
                     else -> result
@@ -167,9 +182,11 @@ class GitHubApi {
                     } else ApiResult.Error("响应缺少 access_token", errorKey = "响应缺少 access_token")
                     "authorization_pending" -> ApiResult.Success(TokenPoll.Pending)
                     "slow_down" -> ApiResult.Success(TokenPoll.SlowDown)
-                    "expired" -> ApiResult.Success(TokenPoll.Expired)
+                    "expired", "expired_token" -> ApiResult.Success(TokenPoll.Expired)
                     "access_denied" -> ApiResult.Success(TokenPoll.Denied)
-                    else -> ApiResult.Error(t.errorDescription ?: t.error)
+                    // 其余错误（如 invalid_client / device_flow_disabled）保留机器码到
+                    // errorKey，供上层用 tokenPollTerminal 判定是否为终态业务错误。
+                    else -> ApiResult.Error(t.errorDescription ?: t.error, errorKey = t.error)
                 }
             }
         }

@@ -44,7 +44,14 @@ class AlarmScheduler(private val context: Context) {
     }
 
     private fun scheduleAt(ruleId: String, workflowName: String, triggerAt: Long, plannedAt: Long, isRetry: Boolean) {
-        if (triggerAt <= System.currentTimeMillis()) return
+        // 过期槽静默 return 会让漏签无从诊断；至少留下可搜索的警告。
+        if (triggerAt <= System.currentTimeMillis()) {
+            AppLogger.w(
+                "Alarm",
+                "skip past-due alarm rule=${ruleId.take(8)} plannedAt=$plannedAt triggerAt=$triggerAt isRetry=$isRetry now=${System.currentTimeMillis()}"
+            )
+            return
+        }
         // effectiveAt 即实际唤醒时间：写进 PendingIntent，Receiver 据此判断
         // 是否真的迟到，避免漂移槽用 base plannedAt 算 lag 被误判为补跑。
         val pi = pendingIntentFor(ruleId, plannedAt, isRetry, triggerAt)

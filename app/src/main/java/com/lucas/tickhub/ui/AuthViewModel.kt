@@ -7,6 +7,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.lucas.tickhub.network.ApiResult
 import com.lucas.tickhub.network.TokenPoll
+import com.lucas.tickhub.network.tokenPollTerminal
 import com.lucas.tickhub.util.AppLogger
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
@@ -31,12 +32,12 @@ class AuthViewModel(app: Application) : AndroidViewModel(app) {
         // Cancel any in-flight poll so "retry / new code" cannot leave two
         // loops writing the same login state (old code may win after new login).
         pollJob?.cancel()
-        c.setLogin(LoginUiState(status = "正在请求设备码…", loading = true))
+        c.authState.setLogin(LoginUiState(status = "正在请求设备码…", loading = true))
         pollJob = viewModelScope.launch {
             when (val result = c.api.requestDeviceCode()) {
                 is ApiResult.Error -> {
                     AppLogger.e("Auth", "device code request failed: ${result.message}")
-                    c.setLogin(LoginUiState(
+                    c.authState.setLogin(LoginUiState(
                         errorKey = result.errorKey,
                         errorArgs = result.errorArgs,
                         error = if (result.errorKey == null) result.message else null
@@ -45,7 +46,7 @@ class AuthViewModel(app: Application) : AndroidViewModel(app) {
                 is ApiResult.Success -> {
                     val device = result.data
                     AppLogger.i("Auth", "device code obtained, expiresIn=${device.expiresIn}s interval=${device.interval}s")
-                    c.setLogin(LoginUiState(
+                    c.authState.setLogin(LoginUiState(
                         userCode = device.userCode,
                         verificationUri = device.verificationUri,
                         status = "请在浏览器输入设备码完成授权，完成后本 APP 会自动进入，无需其他操作",
@@ -66,9 +67,20 @@ class AuthViewModel(app: Application) : AndroidViewModel(app) {
             delay(currentInterval * 1000L)
             when (val result = c.api.pollToken(deviceCode)) {
                 is ApiResult.Error -> {
+                    // 网络/解析类错误可重试，继续累计；终态业务错误（设备码过期、
+                    // 拒绝授权、客户端配置错误等）不再轮询，立即给出可翻译原因。
+                    if (tokenPollTerminal(result.errorKey)) {
+                        AppLogger.w("Auth", "poll terminal error: ${result.errorKey}")
+                        terminalError(when (result.errorKey?.lowercase()) {
+                            "expired_token", "expired" -> "设备码已过期，请重新发起"
+                            "access_denied" -> "你拒绝了授权"
+                            else -> "GitHub Client ID 未配置，请先在 OAuth App 注册后重新构建"
+                        })
+                        return
+                    }
                     consecutiveNetworkErrors++
                     AppLogger.w("Auth", "poll error (transient #$consecutiveNetworkErrors): ${result.message}")
-                    c.updateLogin { it.copy(
+                    c.authState.updateLogin { it.copy(
                         status = "正在等待授权完成，登录会自动继续，请稍候…",
                         error = null
                     ) }
@@ -88,7 +100,7 @@ class AuthViewModel(app: Application) : AndroidViewModel(app) {
                                 // 仓库与规则；同账号重连（用户名相同）则不清，保留数据。
                                 val oldUser = c.repository.loggedInUserOnce()
                                 if (!oldUser.isNullOrBlank() && oldUser != name) {
-                                    AppLogger.i("Auth", "account switched $oldUser -> $name, clearing old user data")
+                                    AppLogger.i("Auth", "account switched, clearing old user data")
                                     c.repository.clearAllUserData()
                                 }
                                 c.repository.saveUser(name, userResult.data.avatarUrl)
@@ -100,11 +112,11 @@ class AuthViewModel(app: Application) : AndroidViewModel(app) {
                                 c.repository.saveUserIfMissing(placeholder)
                                 placeholder
                             }
-                            AppLogger.i("Auth", "LOGIN OK user=$loginName persisted=$persisted")
+                            AppLogger.i("Auth", "LOGIN OK persisted=$persisted")
                             // If Keystore is unavailable the token is process-only —
                             // make that visible so the user isn't confused by
                             // "logged in" + silent background failures after restart.
-                            c.setLogin(LoginUiState(
+                            c.authState.setLogin(LoginUiState(
                                 isLoggedIn = true,
                                 status = "登录成功：" + loginName,
                                 statusKey = if (persisted) "登录成功：{0}" else null,
@@ -124,14 +136,14 @@ class AuthViewModel(app: Application) : AndroidViewModel(app) {
                         TokenPoll.Pending -> {
                             if (consecutiveNetworkErrors > 0) {
                                 consecutiveNetworkErrors = 0
-                                c.updateLogin { it.copy(status = "正在确认授权结果，请稍候…") }
+                                c.authState.updateLogin { it.copy(status = "正在确认授权结果，请稍候…") }
                             }
                         }
                         TokenPoll.SlowDown -> currentInterval = (currentInterval + 5).coerceAtMost(60)
                         TokenPoll.NetworkError -> {
                             consecutiveNetworkErrors++
                             AppLogger.d("Auth", "poll network unreachable (#$consecutiveNetworkErrors), retrying")
-                            c.updateLogin { it.copy(
+                            c.authState.updateLogin { it.copy(
                                 status = "正在等待授权完成，登录会自动继续，请稍候…",
                                 error = null
                             ) }
@@ -153,7 +165,7 @@ class AuthViewModel(app: Application) : AndroidViewModel(app) {
 
     /** 轮询终态：错误提示独占屏幕，设备码卡片不再与错误同时显示。 */
     private fun terminalError(message: String) {
-        c.updateLogin {
+        c.authState.updateLogin {
             it.copy(
                 userCode = null,
                 verificationUri = null,
@@ -166,11 +178,16 @@ class AuthViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** UI 展示过一次性状态提示后调用，避免语言切换后重复显示旧 statusKey。 */
+    fun consumeStatusKey() {
+        c.authState.updateLogin { it.copy(statusKey = null, statusArgs = emptyList()) }
+    }
+
     /** 用户主动取消设备码登录：停掉轮询并复位登录态，避免旧轮询继续写状态。 */
     fun cancelDeviceFlow() {
         pollJob?.cancel()
         pollJob = null
-        c.setLogin(LoginUiState())
+        c.authState.setLogin(LoginUiState())
     }
 
     fun logout() = c.logout()

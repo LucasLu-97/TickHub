@@ -18,10 +18,14 @@ import com.lucas.tickhub.data.WorkflowItem
 import com.lucas.tickhub.domain.RuleEngine
 import com.lucas.tickhub.network.ApiResult
 import com.lucas.tickhub.network.GitHubApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import java.time.LocalDate
 import java.time.LocalDateTime
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -46,6 +50,11 @@ data class InitialPrefs(
  */
 class AppRepository(private val context: Context, private val api: GitHubApi) {
 
+    init {
+        // 让 HolidayCalendar.loadYears(year) 这类无参 Context 入口可用。
+        HolidayCalendar.init(context)
+    }
+
     private val json = Json { ignoreUnknownKeys = true }
     private val snapshotKey = stringPreferencesKey("scan_snapshot_json")
     private val rulesKey = stringPreferencesKey("rules_json")
@@ -65,42 +74,64 @@ class AppRepository(private val context: Context, private val api: GitHubApi) {
     private val themeModeKey = androidx.datastore.preferences.core.intPreferencesKey("theme_mode")
     private val debugLogKey = androidx.datastore.preferences.core.booleanPreferencesKey("debug_log_enabled")
 
-    val snapshot: Flow<ScanSnapshot> = context.dataStore.data.map { prefs ->
-        val raw = prefs[snapshotKey]
-        if (raw.isNullOrBlank()) ScanSnapshot()
-        else try {
-            json.decodeFromString<ScanSnapshot>(raw)
-        } catch (e: Exception) {
-            com.lucas.tickhub.util.AppLogger.e("DataIntegrity", "snapshot flow JSON corrupt: ${e.message}")
-            ScanSnapshot()
+    /**
+     * 公开 Flow 的 JSON 损坏也走 preserveCorrupt：先在事务里备份原始字符串，
+     * 再降级为空值。日志不打印异常 message（可能夹带原始 JSON/用户名）。
+     */
+    private fun <T> decodeFlow(
+        key: Preferences.Key<String>,
+        backupKey: Preferences.Key<String>,
+        fallback: T,
+        label: String,
+        decoder: (String) -> T
+    ): Flow<T> = flow {
+        context.dataStore.data.collect { prefs ->
+            val raw = prefs[key]
+            if (raw.isNullOrBlank()) {
+                emit(fallback)
+                return@collect
+            }
+            try {
+                emit(decoder(raw))
+            } catch (e: Exception) {
+                context.dataStore.edit { p -> preserveCorrupt(p, backupKey, raw) }
+                com.lucas.tickhub.util.AppLogger.e("DataIntegrity", "$label JSON 损坏，已备份并降级")
+                emit(fallback)
+            }
         }
     }
+
+    val snapshot: Flow<ScanSnapshot> = decodeFlow(
+        snapshotKey, snapshotBackupKey, ScanSnapshot(), "snapshot"
+    ) { json.decodeFromString<ScanSnapshot>(it) }
 
     val loggedInUser: Flow<String?> = context.dataStore.data.map { it[tokenUserKey] }
 
     /** 一次性读取当前登录用户名：换账号登录时用来判断旧数据是否属于另一个账号。 */
     suspend fun loggedInUserOnce(): String? = loggedInUser.first()
 
-    val rules: Flow<List<Rule>> = context.dataStore.data.map { prefs ->
-        val raw = prefs[rulesKey]
-        if (raw.isNullOrBlank()) emptyList()
-        else try {
-            json.decodeFromString<List<Rule>>(raw)
-        } catch (e: Exception) {
-            com.lucas.tickhub.util.AppLogger.e("DataIntegrity", "rules flow JSON corrupt: ${e.message}")
-            emptyList()
-        }
-    }
+    val rules: Flow<List<Rule>> = decodeFlow(
+        rulesKey, rulesBackupKey, emptyList(), "rules"
+    ) { json.decodeFromString<List<Rule>>(it) }
 
-    val logs: Flow<List<TriggerLog>> = context.dataStore.data.map { prefs ->
-        val raw = prefs[logsKey]
-        if (raw.isNullOrBlank()) emptyList()
-        else try {
-            json.decodeFromString<List<TriggerLog>>(raw)
-        } catch (e: Exception) {
-            com.lucas.tickhub.util.AppLogger.e("DataIntegrity", "logs flow JSON corrupt: ${e.message}")
-            emptyList()
-        }
+    val logs: Flow<List<TriggerLog>> = decodeFlow(
+        logsKey, logsBackupKey, emptyList(), "logs"
+    ) { json.decodeFromString<List<TriggerLog>>(it) }
+
+    /**
+     * 调度组使用的一致性快照：rules / logs / snapshot / runTracking / runningStart
+     * 全部来自同一次 DataStore 读取，避免多次 first() 之间出现状态漂移。
+     */
+    suspend fun readDispatchSnapshot(): DispatchSnapshot {
+        val prefs = context.dataStore.data.first()
+        return DispatchSnapshot(
+            rules = readRules(prefs),
+            logs = readLogs(prefs),
+            snapshot = readSnapshot(prefs),
+            runTracking = prefs[runTrackingKey] ?: true,
+            // 并发在途时取最早的一条作为执行起点（用于日志时长估算）。
+            runningStart = runningOnce(prefs).values.minOrNull()
+        )
     }
 
 
@@ -122,8 +153,8 @@ class AppRepository(private val context: Context, private val api: GitHubApi) {
      *  been published, that year falls back to the ordinary calendar. */
     suspend fun computeNextFire(rule: Rule, from: LocalDateTime): Pair<LocalDateTime?, Long?> {
         val year = from.year
-        // 只加载当年+明年；超出窗口的年份用空数据走普通日历兜底。
-        val years = (year..year + 1).associateWith { HolidayCalendar.load(context, it) }
+        // 只加载当年+明年，且只走一次 DataStore/缓存读取；超窗年份用空数据兜底。
+        val years = HolidayCalendar.loadYears(context, year)
         val isWorkday: (LocalDate) -> Boolean = { d ->
             HolidayCalendar.isLegalWorkday(
                 years[d.year] ?: HolidayYearData(d.year, emptyList()), d
@@ -142,7 +173,7 @@ class AppRepository(private val context: Context, private val api: GitHubApi) {
             years.getValue(year).days.isNotEmpty()
         )
         if (workdayDataMissing) {
-            com.lucas.tickhub.util.AppLogger.w("Repo", "workday calendar missing for ${rule.id.take(8)} — keep ENABLED, probe in 30d")
+            com.lucas.tickhub.util.AppLogger.w("Repo", "workday calendar missing — keep ENABLED, probe in 30d")
             val probe = from.plusDays(30)
             val base = RuleEngine.toEpochMillis(probe)
             return probe to RuleEngine.applyDrift(rule.id, base, rule.driftMinutes)
@@ -159,7 +190,7 @@ class AppRepository(private val context: Context, private val api: GitHubApi) {
         // falling back to Mon-Fri for LEGAL_WORKDAY (would check in on statutory
         // holidays and skip make-up weekends).
         if (RuleEngine.holidayRuleNeedsProbe(rule.type, next)) {
-            com.lucas.tickhub.util.AppLogger.w("Repo", "holiday data missing for ${rule.id.take(8)} — keep ENABLED, probe in 30d")
+            com.lucas.tickhub.util.AppLogger.w("Repo", "holiday data missing — keep ENABLED, probe in 30d")
             val probe = from.plusDays(30)
             val base = RuleEngine.toEpochMillis(probe)
             return probe to RuleEngine.applyDrift(rule.id, base, rule.driftMinutes)
@@ -245,7 +276,7 @@ class AppRepository(private val context: Context, private val api: GitHubApi) {
             // 1) append log (newest first, 200-cap with 24h tracking expiry)
             val logs = readLogs(prefs).toMutableList()
             logs.add(0, if (tracking) log.copy(tracking = true) else log)
-            prefs[logsKey] = json.encodeToString(trimLogs(logs))
+            prefs[logsKey] = json.encodeToString(RepositoryPure.trimLogs(logs, System.currentTimeMillis()))
 
             // 2) patch rule from the LATEST stored object
             val rules = readRules(prefs).toMutableList()
@@ -260,19 +291,6 @@ class AppRepository(private val context: Context, private val api: GitHubApi) {
             }
         }
         return result
-    }
-
-    /** Trim to the newest 200, preserving still-tracking logs — but expire any
-     *  tracking older than 24h so a stuck tracker cannot grow the list forever
-     *  or show a permanent spinner (M3). */
-    private fun trimLogs(current: List<TriggerLog>): List<TriggerLog> {
-        val cutoff = System.currentTimeMillis() - 24 * 60 * 60_000L
-        val normalized = current.map { if (it.tracking && (it.firedAt ?: 0L) < cutoff) it.copy(tracking = false) else it }
-        val kept = normalized.take(200).toMutableList()
-        // Keep only recent tracking logs beyond the cap, in newest-first order.
-        val extra = normalized.drop(200).filter { it.tracking }.sortedByDescending { it.firedAt }.take(10)
-        kept.addAll(extra)
-        return kept
     }
 
     /** Drop workflow ids that were really deleted remotely. Rules left with no
@@ -296,19 +314,16 @@ class AppRepository(private val context: Context, private val api: GitHubApi) {
             )
         }
 
-    /** 仓库改名后 GitHub id 不变但 full_name 变了：按 repoId 把规则里的
-     *  repoFullName 同步到最新值，否则规则会一直 dispatch 到旧路径。 */
+    /** 仓库改名同步：纯逻辑在 RepositoryPure（JVM 可测），这里只做脱敏日志。
+     *  私有仓库全名属于敏感信息，不写进磁盘日志；仅记录 repoId。 */
     private fun syncRuleRepoNames(rules: List<Rule>, repos: List<RepoItem>): List<Rule> {
-        val fullNameById = repos.associateBy { it.id }.mapValues { it.value.fullName }
-        return rules.map { rule ->
-            val fresh = fullNameById[rule.repoId]
-            if (!fresh.isNullOrBlank() && fresh != rule.repoFullName) {
-                com.lucas.tickhub.util.AppLogger.i(
-                    "Repo", "rule ${rule.id.take(8)} repo ${rule.repoId} renamed: ${rule.repoFullName} -> $fresh"
-                )
-                rule.copy(repoFullName = fresh)
-            } else rule
+        val updated = RepositoryPure.syncRuleRepoNames(rules, repos)
+        rules.zip(updated).forEach { (old, new) ->
+            if (old.repoFullName != new.repoFullName) {
+                com.lucas.tickhub.util.AppLogger.i("Repo", "rule repo ${old.repoId} full name updated")
+            }
         }
+        return updated
     }
 
     /** Add a log. [tracking] is set atomically at insert time so a crash between
@@ -317,7 +332,7 @@ class AppRepository(private val context: Context, private val api: GitHubApi) {
         context.dataStore.edit { prefs ->
             val current = readLogs(prefs).toMutableList()
             current.add(0, if (tracking) log.copy(tracking = true) else log) // newest first
-            prefs[logsKey] = json.encodeToString(trimLogs(current))
+            prefs[logsKey] = json.encodeToString(RepositoryPure.trimLogs(current, System.currentTimeMillis()))
         }
     }
 
@@ -328,7 +343,7 @@ class AppRepository(private val context: Context, private val api: GitHubApi) {
             val idx = logs.indexOfFirst { it.id == logId }
             if (idx >= 0) {
                 logs[idx] = logs[idx].copy(runIds = runIds, tracking = runIds.isNotEmpty())
-                prefs[logsKey] = json.encodeToString(trimLogs(logs))
+                prefs[logsKey] = json.encodeToString(RepositoryPure.trimLogs(logs, System.currentTimeMillis()))
             }
         }
     }
@@ -340,7 +355,7 @@ class AppRepository(private val context: Context, private val api: GitHubApi) {
             val idx = logs.indexOfFirst { it.id == logId }
             if (idx >= 0) {
                 logs[idx] = logs[idx].copy(durationMs = durationMs, tracking = true)
-                prefs[logsKey] = json.encodeToString(trimLogs(logs))
+                prefs[logsKey] = json.encodeToString(RepositoryPure.trimLogs(logs, System.currentTimeMillis()))
             }
         }
     }
@@ -352,7 +367,7 @@ class AppRepository(private val context: Context, private val api: GitHubApi) {
             val idx = logs.indexOfFirst { it.id == logId }
             if (idx >= 0) {
                 logs[idx] = logs[idx].copy(durationMs = durationMs, tracking = false)
-                prefs[logsKey] = json.encodeToString(trimLogs(logs))
+                prefs[logsKey] = json.encodeToString(RepositoryPure.trimLogs(logs, System.currentTimeMillis()))
             }
         }
     }
@@ -378,7 +393,7 @@ class AppRepository(private val context: Context, private val api: GitHubApi) {
                     durationMs = durationMs,
                     tracking = false
                 )
-                prefs[logsKey] = json.encodeToString(trimLogs(logs))
+                prefs[logsKey] = json.encodeToString(RepositoryPure.trimLogs(logs, System.currentTimeMillis()))
             }
         }
     }
@@ -394,15 +409,18 @@ class AppRepository(private val context: Context, private val api: GitHubApi) {
     // Includes BOTH the short-lived dispatch Worker window AND logs still being
     // tracked against GitHub. So the spinner keeps running for the whole real
     // execution (minutes), not just the few seconds of the HTTP dispatch.
-    val runningExecutions: Flow<Map<String, Long>> = context.dataStore.data.map { prefs ->
-        val raw = prefs[runningKey]
-        // 进程死亡可能留下永不清除的 runningKey；超过 30 分钟的旧条目视为陈旧，
-        // 不再让 UI 永久转圈（磁盘上由 markDone / 下次写入自然收敛）。
-        val staleBefore = System.currentTimeMillis() - 30 * 60_000L
-        val result = (if (raw.isNullOrBlank()) emptyMap<String, Long>()
-        else try { json.decodeFromString<Map<String, Long>>(raw) } catch (e: Exception) { emptyMap() })
-            .filterValues { it >= staleBefore }
-            .toMutableMap()
+    // 30s ticker：DataStore 没有写入时也要重算一次，让进程死亡留下的陈旧项
+    // 自己从 UI 消失；磁盘上的收敛由 runningOnce 在下次写入时过滤完成。
+    private val thirtySecondTicker: Flow<Unit> = flow {
+        while (true) {
+            emit(Unit)
+            delay(30_000L)
+        }
+    }
+
+    private fun buildRunningExecutions(prefs: Preferences): Map<String, Long> {
+        // 超过 30 分钟的旧条目视为陈旧，不再让 UI 永久转圈。
+        val result = runningOnce(prefs).toMutableMap()
 
         // merge in every log whose GitHub run is still executing
         readLogs(prefs).filter { it.tracking }.forEach { log ->
@@ -413,8 +431,11 @@ class AppRepository(private val context: Context, private val api: GitHubApi) {
             val start = log.firedAt ?: 0L
             if (existing == null || start < existing) result[key] = start
         }
-        result
+        return result
     }
+
+    val runningExecutions: Flow<Map<String, Long>> =
+        context.dataStore.data.combine(thirtySecondTicker) { prefs, _ -> buildRunningExecutions(prefs) }
 
     val showExecutionStatus: Flow<Boolean> = context.dataStore.data.map { it[showExecutionKey] ?: true }
 
@@ -475,8 +496,14 @@ class AppRepository(private val context: Context, private val api: GitHubApi) {
     private val holidayJanFallbackYearKey = androidx.datastore.preferences.core.intPreferencesKey("holiday_jan_fallback_year")
     suspend fun holidayJanFallbackDoneOnce(): Boolean =
         context.dataStore.data.first()[holidayJanFallbackYearKey] == java.time.LocalDate.now().year
-    suspend fun markHolidayJanFallbackDone() {
-        context.dataStore.edit { it[holidayJanFallbackYearKey] = java.time.LocalDate.now().year }
+    suspend fun markHolidayJanFallbackDone() = setHolidayJanFallbackDone(true)
+
+    /** SettingsState 需要 Boolean 入口；false 表示清除当年的“已尝试”标记。 */
+    suspend fun setHolidayJanFallbackDone(done: Boolean) {
+        context.dataStore.edit { p ->
+            if (done) p[holidayJanFallbackYearKey] = java.time.LocalDate.now().year
+            else p.remove(holidayJanFallbackYearKey)
+        }
     }
 
     suspend fun setHolidayAnnualFetchYear(year: Int) {
@@ -523,14 +550,10 @@ class AppRepository(private val context: Context, private val api: GitHubApi) {
         }
     }.getOrDefault(InitialPrefs())
 
-    /** Apply a saved id order to a list, keeping any new items at the end. */
-    fun <T> applyOrder(list: List<T>, order: List<String>, idOf: (T) -> String): List<T> {
-        if (order.isEmpty()) return list
-        val byId = list.associateBy(idOf)
-        val head = order.mapNotNull { byId[it] }
-        val tail = list.filter { idOf(it) !in order.toSet() }
-        return head + tail
-    }
+    /** Apply a saved id order to a list, keeping any new items at the end.
+     *  纯逻辑已下沉到 RepositoryPure，保留薄转发供现有 ViewModel 调用。 */
+    fun <T> applyOrder(list: List<T>, order: List<String>, idOf: (T) -> String): List<T> =
+        RepositoryPure.applyOrder(list, order, idOf)
 
     suspend fun markRunning(ruleId: String, startAt: Long) {
         context.dataStore.edit { prefs ->
@@ -555,7 +578,11 @@ class AppRepository(private val context: Context, private val api: GitHubApi) {
 
     private fun runningOnce(prefs: Preferences): Map<String, Long> {
         val raw = prefs[runningKey] ?: return emptyMap()
-        return try { json.decodeFromString(raw) } catch (e: Exception) { emptyMap() }
+        // 过滤陈旧项：下次 markRunning/markDone 写盘时磁盘内容自然收敛。
+        val staleBefore = System.currentTimeMillis() - 30 * 60_000L
+        return try {
+            json.decodeFromString<Map<String, Long>>(raw).filterValues { it >= staleBefore }
+        } catch (e: Exception) { emptyMap() }
     }
 
     suspend fun saveUser(login: String, avatarUrl: String? = null) {
@@ -678,7 +705,7 @@ class AppRepository(private val context: Context, private val api: GitHubApi) {
                 wf.copy(selected = latestSelected[wf.id]?.selected ?: wf.selected)
             }
             val repos = latest.repos.map { r ->
-                val managed = latest.repos.firstOrNull { it.id == r.id }?.managed ?: r.managed
+                val managed = r.managed
                 val hasWorkflows = merged.any { it.repoId == r.id }
                 r.copy(managed = managed && (r.id !in successfulRepoIds || hasWorkflows))
             }
@@ -834,7 +861,7 @@ class AppRepository(private val context: Context, private val api: GitHubApi) {
             json.decodeFromString(raw)
         } catch (e: Exception) {
             preserveCorrupt(prefs, snapshotBackupKey, raw)
-            com.lucas.tickhub.util.AppLogger.e("DataIntegrity", "snapshot JSON corrupt, backed up: ${e.message}")
+            com.lucas.tickhub.util.AppLogger.e("DataIntegrity", "snapshot JSON 损坏，已备份并降级")
             ScanSnapshot()
         }
     }
@@ -845,7 +872,7 @@ class AppRepository(private val context: Context, private val api: GitHubApi) {
             json.decodeFromString(raw)
         } catch (e: Exception) {
             preserveCorrupt(prefs, rulesBackupKey, raw)
-            com.lucas.tickhub.util.AppLogger.e("DataIntegrity", "rules JSON corrupt, backed up: ${e.message}")
+            com.lucas.tickhub.util.AppLogger.e("DataIntegrity", "rules JSON 损坏，已备份并降级")
             emptyList()
         }
     }
@@ -856,7 +883,7 @@ class AppRepository(private val context: Context, private val api: GitHubApi) {
             json.decodeFromString(raw)
         } catch (e: Exception) {
             preserveCorrupt(prefs, logsBackupKey, raw)
-            com.lucas.tickhub.util.AppLogger.e("DataIntegrity", "logs JSON corrupt, backed up: ${e.message}")
+            com.lucas.tickhub.util.AppLogger.e("DataIntegrity", "logs JSON 损坏，已备份并降级")
             emptyList()
         }
     }

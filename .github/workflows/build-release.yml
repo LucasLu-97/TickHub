@@ -97,6 +97,26 @@ jobs:
           echo "is_dev=${IS_DEV}" >> "$GITHUB_OUTPUT"
           echo "Version: ${VERSION_NAME} (${VERSION_CODE}) beta=${IS_BETA} dev=${IS_DEV}"
 
+      - name: Verify CHANGELOG section (pre-build)
+        # 仅 tag push 发版；手动触发的 dev 构建不要求 CHANGELOG 章节。
+        # 章节检查前置到构建前，缺失时立刻失败，避免浪费构建时间。
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
+        env:
+          VERSION_NAME: ${{ steps.version.outputs.name }}
+        run: |
+          set -euo pipefail
+          CHANGELOG_VERSION="${VERSION_NAME%%-*}"
+          CHANGELOG_SECTION=$(awk -v ver="$CHANGELOG_VERSION" '
+            index($0, "## [" ver "]") == 1 { found=1; print; next }
+            found && /^## / { exit }
+            found { print }
+          ' CHANGELOG.md)
+          [ -n "$CHANGELOG_SECTION" ] || {
+            echo "Missing CHANGELOG.md section for v${CHANGELOG_VERSION}"; exit 1
+          }
+          printf '%s\n' "$CHANGELOG_SECTION" > RELEASE_BODY.md
+          echo "CHANGELOG section verified for v${CHANGELOG_VERSION} (pre-build)"
+
       - name: Run unit tests
         run: |
           chmod +x ./gradlew
@@ -112,14 +132,17 @@ jobs:
           tr -d '\r' < app/proguard-rules.pro | grep -Fxq -- '-keep,includedescriptorclasses class com.lucas.tickhub.data.**$$serializer { *; }' \
             || { echo "MISSING keep rule: serializer descriptor"; exit 1; }
           for rule in \
-            '-keep class com.lucas.tickhub.data.** { *; }' \
-            '-keep class androidx.work.impl.** { *; }' \
-            '-keep class androidx.room.** { *; }' \
-            '-keep class androidx.startup.** { *; }' \
+            '-keep class androidx.work.impl.WorkDatabase_Impl { *; }' \
+            '-keep class androidx.work.WorkManagerInitializer { *; }' \
+            '-keep class * extends androidx.startup.Initializer { *; }' \
             '-keep class * extends androidx.work.InputMerger { public <init>(); }' \
             '-keep class * extends androidx.work.ListenableWorker { *; }'; do
             tr -d '\r' < app/proguard-rules.pro | grep -Fxq -- "$rule" || { echo "MISSING keep rule: $rule"; exit 1; }
           done
+          # 收窄防线：禁止整包 keep 回潮（序列化 serializer/companion 仍单独校验）。
+          if tr -d '\r' < app/proguard-rules.pro | grep -Eq '^-keep class (com\.lucas\.tickhub\.data|androidx\.datastore|androidx\.work\.impl|androidx\.room)\.\*\* \{ \*; \}'; then
+            echo "Broad keep rule present; keep rules must stay precise"; exit 1
+          fi
           echo "R8 keep rules present"
 
       - name: Build release APK (R8; dev-build aware)
@@ -150,13 +173,37 @@ jobs:
           IS_DEV: ${{ steps.version.outputs.is_dev }}
         run: |
           set -euo pipefail
-          APK=$(find app/build/outputs/apk/release -name "*.apk" | head -1)
-          if [ -z "$APK" ]; then echo "No APK produced"; exit 1; fi
+          # 精确取产物路径，避免 find|head 误选到旧 APK 或残留文件。
+          APK="app/build/outputs/apk/release/app-release.apk"
+          [ -f "$APK" ] || { echo "APK not found: $APK"; exit 1; }
           cp "$APK" "TickHub-v${VERSION_NAME}.apk"
           ls -lh "TickHub-v${VERSION_NAME}.apk"
+          # hash 只写 CI 日志，不进 Release body。
+          sha256sum "TickHub-v${VERSION_NAME}.apk"
           if [ "$IS_DEV" = "true" ]; then
             echo "DEV artifact (debug-signed; -dev in name): TickHub-v${VERSION_NAME}.apk"
           fi
+
+      - name: Verify APK metadata (aapt2 dump badging)
+        env:
+          VERSION_NAME: ${{ steps.version.outputs.name }}
+          VERSION_CODE: ${{ steps.version.outputs.code }}
+        run: |
+          set -euo pipefail
+          APK="TickHub-v${VERSION_NAME}.apk"
+          AAPT2=$(find "$ANDROID_HOME/build-tools" -name aapt2 -type f | head -1)
+          [ -n "$AAPT2" ] && [ -x "$AAPT2" ] || { echo "aapt2 not found"; exit 1; }
+          BADGING=$("$AAPT2" dump badging "$APK")
+          PACKAGE_LINE=$(printf '%s\n' "$BADGING" | grep -m1 '^package: ' || true)
+          [ -n "$PACKAGE_LINE" ] || { echo "aapt2 badging has no package line"; exit 1; }
+          printf '%s\n' "$PACKAGE_LINE"
+          printf '%s\n' "$PACKAGE_LINE" | grep -Fq "name='com.lucas.tickhub'" || {
+            echo "Package mismatch: $PACKAGE_LINE"; exit 1; }
+          printf '%s\n' "$PACKAGE_LINE" | grep -Fq "versionCode='$VERSION_CODE'" || {
+            echo "versionCode mismatch: expected $VERSION_CODE"; exit 1; }
+          printf '%s\n' "$PACKAGE_LINE" | grep -Fq "versionName='$VERSION_NAME'" || {
+            echo "versionName mismatch: expected $VERSION_NAME"; exit 1; }
+          echo "APK metadata verified: com.lucas.tickhub ${VERSION_NAME} (${VERSION_CODE})"
 
       - name: Verify APK signature (release key for tags, debug key for dev)
         env:
@@ -182,28 +229,25 @@ jobs:
             # apksigner 新版本输出 "V2 Signer: certificate DN"，旧版本是
             # "Signer #1 certificate DN"；两者都接受，避免 runner 升级误判。
             printf '%s\n' "$CERTS" | grep -Eq "Signer( #1|:) certificate DN" || { echo "No signer certificate"; exit 1; }
-            echo "APK signature verified (release key)"
+            # 精确比对发布证书指纹，防止用其它私钥签名的产物被当作正式版发布。
+            # 新旧 apksigner 都包含 "certificate SHA-256 digest:" 子串；hash 只进 CI 日志。
+            EXPECTED_SHA256="0949cc1099c2cccc656513fa4e50ecbee715cc35fbd698c404ef2cab9f813b40"
+            printf '%s\n' "$CERTS" | grep -Fqi "certificate SHA-256 digest: ${EXPECTED_SHA256}" || {
+              echo "Release signer SHA-256 mismatch (expected ${EXPECTED_SHA256})"; exit 1
+            }
+            echo "APK signature verified (release key, SHA-256 matched)"
           fi
 
       - name: Prepare release notes
+        # CHANGELOG 章节已在构建前校验并写入 RELEASE_BODY.md，此处只确认产物存在。
         # 仅 tag push 创建 Release；手动触发即使指定 tag ref 也不能发版。
         if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
-        env:
-          VERSION_NAME: ${{ steps.version.outputs.name }}
         run: |
           set -euo pipefail
           # Release 正文只放当前版本的更新日志本身；不再重复标题、功能介绍
-          # 和 ROM 提示。Beta 复用对应基础版本章节。
-          CHANGELOG_VERSION="${VERSION_NAME%%-*}"
-          CHANGELOG_SECTION=$(awk -v ver="$CHANGELOG_VERSION" '
-            index($0, "## [" ver "]") == 1 { found=1; print; next }
-            found && /^## / { exit }
-            found { print }
-          ' CHANGELOG.md)
-          [ -n "$CHANGELOG_SECTION" ] || {
-            echo "Missing CHANGELOG.md section for v${CHANGELOG_VERSION}"; exit 1
-          }
-          printf '%s\n' "$CHANGELOG_SECTION" > RELEASE_BODY.md
+          # 和 ROM 提示。Beta 复用对应基础版本章节。hash 只留在 CI 日志，不写入正文。
+          [ -s RELEASE_BODY.md ] || { echo "RELEASE_BODY.md missing/empty"; exit 1; }
+          echo "Release body prepared from CHANGELOG.md"
 
       - name: Create/Update GitHub Release
         # 仅 tag push 创建 Release；手动触发即使指定 tag ref 也不能发版。

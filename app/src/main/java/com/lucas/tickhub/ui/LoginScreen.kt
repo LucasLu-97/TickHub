@@ -29,6 +29,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -75,6 +76,16 @@ fun LoginScreen(state: LoginUiState, vm: AuthViewModel, configured: Boolean) {
                 )
             }
             return@Column
+        }
+
+        // statusKey 是一次性提示：展示后立刻消费，避免语言切换/重组时旧提示
+        // 一直留在状态里反复出现（状态冻结）。必须放在分支外，登录成功时
+        // 设备码卡片会消失，分支内的 effect 来不及执行。
+        val statusText = if (state.statusKey != null) tFormat(state.statusKey!!, state.statusArgs) else t(state.status)
+        LaunchedEffect(state.statusKey) {
+            if (state.statusKey == null) return@LaunchedEffect
+            Toast.makeText(context, statusText, Toast.LENGTH_SHORT).show()
+            vm.consumeStatusKey()
         }
 
         // status 与 error 互斥渲染：终态只保留一个重试入口
@@ -129,7 +140,6 @@ fun LoginScreen(state: LoginUiState, vm: AuthViewModel, configured: Boolean) {
                         )
                     }
                     Spacer(Modifier.height(12.dp))
-                    val statusText = if (state.statusKey != null) tFormat(state.statusKey!!, state.statusArgs) else t(state.status)
                     if (state.loading) {
                         // 轮询 spinner 只在 loading=true 时显示
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {

@@ -8,8 +8,13 @@ import com.lucas.tickhub.scheduler.AlarmScheduler
 import com.lucas.tickhub.scheduler.RunTrackerWorker
 import com.lucas.tickhub.util.AppLogger
 import com.lucas.tickhub.util.L10n
+import com.lucas.tickhub.util.NotificationHelper
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+
+/** 会话失效原因：决定清理范围与是否通知用户。 */
+enum class SessionReason { TOKEN_REVOKED, USER_LOGOUT }
 
 /**
  * Cross-cutting business actions that were previously embedded in AppContainer.
@@ -23,21 +28,33 @@ class AppUseCases(
     private val scope: CoroutineScope,
     private val authState: AuthState
 ) {
-    /** Sign out: flip UI state immediately, then do all disk/Keystore IO off-main. */
-    fun logout() {
-        // Immediately mark logged-out on the caller (main) thread so no further
-        // UI action can use the old token. The blocking Keystore commit used to
-        // run here and could jank/ANR on a click — it now runs on IO below.
-        authState.setLogin(LoginUiState())
-        scope.launch(kotlinx.coroutines.Dispatchers.IO) {
-            tokenStore.clearSync() // commit() off-main; token gone before data wipe
-            repository.getRulesOnce().forEach { alarmScheduler.cancel(it.id) }
-            RunTrackerWorker.cancelAll(app)
-            WorkManager.getInstance(app).cancelAllWorkByTag("tickhub_dispatch_all")
-            repository.clearAllUserData()
-            AppLogger.clear() // logs may contain username / private repo names
+    /**
+     * 统一的会话失效入口：先在主线程复位登录态，保证后续 UI 操作立刻拿不到旧 token；
+     * 阻塞的 Keystore/DataStore IO 放到 IO 线程，避免点击时卡主线程。
+     * TOKEN_REVOKED 只清 token + 通知（用户数据保留，重登同账号可续用）；
+     * USER_LOGOUT 额外清空用户数据、取消闹钟与 Work。
+     */
+    fun invalidateSession(reason: SessionReason) {
+        authState.setLogin(LoginUiState(
+            errorKey = if (reason == SessionReason.TOKEN_REVOKED) "请重新登录以恢复定时触发" else null
+        ))
+        scope.launch(Dispatchers.IO) {
+            tokenStore.clearSync() // commit() off-main; token gone before any data wipe
+            if (reason == SessionReason.TOKEN_REVOKED) {
+                NotificationHelper.notifyAuthExpired(app)
+                AppLogger.w("Auth", "session invalidated: token revoked")
+            } else {
+                repository.getRulesOnce().forEach { alarmScheduler.cancel(it.id) }
+                RunTrackerWorker.cancelAll(app)
+                WorkManager.getInstance(app).cancelAllWorkByTag("tickhub_dispatch_all")
+                repository.clearAllUserData()
+                AppLogger.clear() // logs may contain username / private repo names
+            }
         }
     }
+
+    /** Sign out: flip UI state immediately, then do all disk/Keystore IO off-main. */
+    fun logout() = invalidateSession(SessionReason.USER_LOGOUT)
 
     /** Single language switch implementation (was duplicated in two ViewModels). */
     fun setLanguage(lang: L10n.Lang) {

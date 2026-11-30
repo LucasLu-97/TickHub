@@ -99,16 +99,37 @@ The OAuth client ID is GitHub's public value, not a secret.
 Push a tag and GitHub Actions will run the tests, check the R8 keep rules, sign the build, and publish the APK. The signing key lives in repository Secrets.
 
 ```bash
-git tag v1.0.4 && git push origin v1.0.4
+git tag v1.0.5 && git push origin v1.0.5
 ```
 
 You can also trigger the workflow manually for a test artifact. Manual runs take the dev path: the release variant is signed with the debug key (the production key is never used), the version carries a `-dev` marker and a very low versionCode, and the artifact name contains `dev` too — for debugging only. Its signature differs from the stable build, so uninstall the current version before installing it (it cannot overwrite a stable install).
 
-Local build (needs Android SDK):
+Local build (needs Android SDK). A production-signed build requires four environment variables (keep the key local / in CI Secrets, never commit it):
+
+| Variable | Description |
+| --- | --- |
+| `KEYSTORE_BASE64` | Base64 of the production keystore; decoded into `app/build/tickhub-release.p12` before signing |
+| `KEYSTORE_PASSWORD` | Keystore password |
+| `KEY_PASSWORD` | Private key password |
+| `KEY_ALIAS` | Private key alias |
+
+`KEYSTORE_TYPE` is optional and defaults to `PKCS12`. If signing variables are missing, artifact tasks fail immediately instead of producing a wrongly signed APK; non-artifact tasks such as `./gradlew test` do not require the key.
 
 ```bash
+export KEYSTORE_BASE64='<base64 of production keystore>'
+export KEYSTORE_PASSWORD='<keystore password>'
+export KEY_PASSWORD='<private key password>'
+export KEY_ALIAS='<private key alias>'
 ./gradlew assembleRelease \
-  -PversionName=1.0.4 -PversionCode=1000400 \
+  -PversionName=1.0.5 -PversionCode=1000600 \
+  -PgithubClientId=<your GitHub OAuth Client ID>
+```
+
+For local debugging, add `-PtickhubDevBuild=true`: the release variant switches to the debug signing key and never touches the production key. The version carries a `-dev` marker with a very low versionCode — for debugging only. Its signature differs from the stable build, so uninstall the current version before installing it.
+
+```bash
+./gradlew assembleRelease -PtickhubDevBuild=true \
+  -PversionName=1.0.5-dev-local -PversionCode=1 \
   -PgithubClientId=<your GitHub OAuth Client ID>
 ```
 

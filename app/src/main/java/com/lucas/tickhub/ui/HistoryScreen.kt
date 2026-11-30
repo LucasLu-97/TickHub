@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -42,6 +43,10 @@ fun HistoryScreen(vm: HistoryViewModel) {
     val logs by vm.logs.collectAsState(initial = emptyList())
     var multiSelect by remember { mutableStateOf(false) }
     var selectedIds by remember { mutableStateOf(setOf<String>()) }
+    // 选中集合随 logs 收敛：已删除记录残留的 id 不再算进全选判断与批量删除
+    val selectedLogIds by remember(logs, selectedIds) {
+        derivedStateOf { selectedIds.filter { id -> logs.any { it.id == id } }.toSet() }
+    }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -56,11 +61,11 @@ fun HistoryScreen(vm: HistoryViewModel) {
                     if (multiSelect) {
                         TextButton(onClick = {
                             com.lucas.tickhub.util.Haptics.tick(context)
-                            selectedIds = if (selectedIds.size == logs.size) emptySet() else logs.map { it.id }.toSet()
+                            selectedIds = if (selectedLogIds.size == logs.size) emptySet() else logs.map { it.id }.toSet()
                         }) { Text(t("全选")) }
                         TextButton(onClick = {
                             com.lucas.tickhub.util.Haptics.tick(context)
-                            selectedIds.forEach { vm.deleteLog(it) }
+                            selectedLogIds.forEach { vm.deleteLog(it) }
                             selectedIds = emptySet(); multiSelect = false
                         }) { Text(t("删除")) }
                         TextButton(onClick = { com.lucas.tickhub.util.Haptics.tick(context); multiSelect = false; selectedIds = emptySet() }) { Text(t("取消")) }
@@ -87,15 +92,15 @@ fun HistoryScreen(vm: HistoryViewModel) {
                         onDelete = { vm.deleteLog(log.id) },
                         onClick = {
                             if (multiSelect) {
-                                selectedIds = if (selectedIds.contains(log.id)) selectedIds - log.id else selectedIds + log.id
+                                selectedIds = if (selectedLogIds.contains(log.id)) selectedIds - log.id else selectedIds + log.id
                             }
                         },
                         onSelect = { sel ->
                             multiSelect = true
                             selectedIds = if (sel) selectedIds + log.id else selectedIds - log.id
                         },
-                        selected = selectedIds.contains(log.id),
-                        autoSelected = multiSelect && selectedIds.contains(log.id),
+                        selected = selectedLogIds.contains(log.id),
+                        autoSelected = multiSelect && selectedLogIds.contains(log.id),
                         // history is timeline-ordered: no drag handle passed, so cards never
                         // enter SwipeableCard's dragging/dim state (长按只滑动不拖拽)
                         content = { LogCardContent(log) }

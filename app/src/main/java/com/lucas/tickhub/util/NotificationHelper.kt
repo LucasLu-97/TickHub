@@ -2,6 +2,7 @@ package com.lucas.tickhub.util
 
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.Build
@@ -19,14 +20,32 @@ object NotificationHelper {
     // Clock blue from the launcher icon; tints the monochrome small icon.
     private const val ACCENT_COLOR = 0xFF58A6FF.toInt()
 
+    @Volatile
+    private var launchIntentFactory: ((Context) -> PendingIntent)? = null
+
+    /** UI 层注入启动 Intent 工厂；util 层不再反向依赖 Activity。 */
+    fun configure(launchIntentFactory: (Context) -> PendingIntent) {
+        this.launchIntentFactory = launchIntentFactory
+    }
+
     /** Tap a notification to return to the app (with a clean back stack). */
-    private fun contentIntent(context: Context): android.app.PendingIntent {
-        val intent = Intent(context, com.lucas.tickhub.ui.MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+    private fun contentIntent(context: Context): PendingIntent {
+        val factory = launchIntentFactory
+        if (factory != null) {
+            val pi = runCatching { factory(context) }.getOrNull()
+            if (pi != null) return pi
         }
-        val flags = android.app.PendingIntent.FLAG_UPDATE_CURRENT or
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) android.app.PendingIntent.FLAG_IMMUTABLE else 0
-        return android.app.PendingIntent.getActivity(context, 0, intent, flags)
+        // 未配置（或工厂失败）时回退到系统 launcher intent，功能不缺失。
+        return fallbackContentIntent(context)
+    }
+
+    private fun fallbackContentIntent(context: Context): PendingIntent {
+        val intent = context.packageManager.getLaunchIntentForPackage(context.packageName)
+            ?: Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(context.packageName)
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0
+        return PendingIntent.getActivity(context, 0, intent, flags)
     }
 
     private fun ensureChannel(context: Context, alert: Boolean) {

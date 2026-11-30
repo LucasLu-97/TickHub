@@ -99,16 +99,37 @@ OAuth Client ID 使用的是 GitHub 官方公开值，不是密钥，可以直�
 打 tag 后推送，GitHub Actions 会自动跑单测、校验 R8 keep 规则、签名并发布 APK。签名密钥放在仓库 Secrets 里。
 
 ```bash
-git tag v1.0.4 && git push origin v1.0.4
+git tag v1.0.5 && git push origin v1.0.5
 ```
 
 也可以在 Actions 页手动触发，产出测试用的 artifact。手动触发走 dev 构建路径：release variant 使用 debug 签名（不碰正式密钥），版本号带 `-dev` 标记且 versionCode 很低，产物名也含 `dev`；仅供调试。由于签名与正式版不同，安装前请先卸载当前版本（无法直接覆盖安装）。
 
-本地构建需要 Android SDK：
+本地构建需要 Android SDK。正式签名需要 4 个环境变量（密钥只放在本地/CI Secrets，不要提交进仓库）：
+
+| 环境变量 | 说明 |
+| --- | --- |
+| `KEYSTORE_BASE64` | 正式 keystore 的 base64 内容，产物任务会解码到 `app/build/tickhub-release.p12` |
+| `KEYSTORE_PASSWORD` | keystore 密码 |
+| `KEY_PASSWORD` | 私钥密码 |
+| `KEY_ALIAS` | 私钥别名 |
+
+`KEYSTORE_TYPE` 可选，默认 `PKCS12`。缺少签名环境变量时正式产物任务会直接失败，避免产出错误签名的 APK；`./gradlew test` 等非产物任务不要求密钥。
 
 ```bash
+export KEYSTORE_BASE64='<正式 keystore 的 base64>'
+export KEYSTORE_PASSWORD='<keystore 密码>'
+export KEY_PASSWORD='<私钥密码>'
+export KEY_ALIAS='<私钥别名>'
 ./gradlew assembleRelease \
-  -PversionName=1.0.4 -PversionCode=1000400 \
+  -PversionName=1.0.5 -PversionCode=1000600 \
+  -PgithubClientId=<你的 GitHub OAuth Client ID>
+```
+
+本地调试可加 `-PtickhubDevBuild=true`：release variant 改用 debug 签名，不触碰正式密钥，版本号带 `-dev` 且 versionCode 很低，仅供调试。签名与正式版不同，安装前请先卸载当前版本。
+
+```bash
+./gradlew assembleRelease -PtickhubDevBuild=true \
+  -PversionName=1.0.5-dev-local -PversionCode=1 \
   -PgithubClientId=<你的 GitHub OAuth Client ID>
 ```
 

@@ -1,9 +1,11 @@
 package com.lucas.tickhub.scheduler
 
 import android.content.Context
+import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.workDataOf
@@ -36,12 +38,20 @@ class DispatchWorker(appContext: Context, params: WorkerParameters) : CoroutineW
             Result.success()
         } catch (e: Exception) {
             AppLogger.e("Worker", "EXCEPTION rule=${ruleId.take(8)}: ${e.message}", e)
-            // An unexpected exception (e.g. DataStore write failure) must not
-            // silently drop the slot: record a FAILED log and schedule the same
-            // persisted retry path a normal dispatch failure uses.
+            // WorkManager 级有限重试：DataStore 瞬时写失败等异常不能再直接
+            // Result.success() 把槽位丢掉。重试前不写 FAILED 日志，避免和
+            // 业务层去重/重试叠加出重复签到；execute 里的 dispatchingSlots
+            // 在 finally 已释放，重跑仍是同一槽、由业务层去重兜底。
+            if (runAttemptCount < MAX_WORKER_RETRIES) {
+                AppLogger.w("Worker", "retry rule=${ruleId.take(8)} attempt=$runAttemptCount -> ${runAttemptCount + 1}")
+                return Result.retry()
+            }
+            // 用尽 WorkManager 重试后回退到业务层：写 FAILED 日志并挂持久化重试，
+            // 让槽位在进程重启后仍可恢复；不再让 WorkManager 继续重投。
+            AppLogger.w("Worker", "worker retries exhausted rule=${ruleId.take(8)} -> business retry")
             runCatching { engine.handleException(ruleId, plannedAt, isMakeup, advance, e) }
                 .onFailure { AppLogger.e("Worker", "handleException FAILED: ${it.message}", it) }
-            Result.success() // our own retry owns recovery; avoid WorkManager re-run + duplicate logs
+            Result.success()
         } finally {
             // Release the wake lock FIRST — markDone does a DataStore write and
             // can throw on cancellation; the old order leaked the lock for 15min.
@@ -59,6 +69,8 @@ class DispatchWorker(appContext: Context, params: WorkerParameters) : CoroutineW
         const val KEY_ADVANCE = "advance" // false for manual trigger: don't consume the planned slot
         const val KEY_CHAIN_DEPTH = "chain_depth" // catch-up chain depth (per-batch, not historical)
         const val UNIQUE_NAME = "tickhub_dispatch"
+        /** runAttemptCount 从 0 起：最多额外重试 3 次，之后回退业务层重试。 */
+        private const val MAX_WORKER_RETRIES = 3
 
         fun enqueue(context: Context, ruleId: String, plannedAt: Long, isMakeup: Boolean, advance: Boolean = true, chainDepth: Int = 0) {
             val data = workDataOf(
@@ -70,6 +82,12 @@ class DispatchWorker(appContext: Context, params: WorkerParameters) : CoroutineW
             )
             val request = OneTimeWorkRequestBuilder<DispatchWorker>()
                 .setInputData(data)
+                // 无网络时不启动 Worker（引擎内仍保留 3 分钟等待与 SKIPPED 重试语义）。
+                .setConstraints(
+                    Constraints.Builder()
+                        .setRequiredNetworkType(NetworkType.CONNECTED)
+                        .build()
+                )
                 .addTag("dispatch-$ruleId")
                 .addTag("tickhub_dispatch_all") // logout cancels ALL queued dispatch work
                 .apply { if (!advance) addTag("manual") }

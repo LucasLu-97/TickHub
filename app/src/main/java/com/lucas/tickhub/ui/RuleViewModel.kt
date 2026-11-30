@@ -98,7 +98,7 @@ class RuleViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun saveOrder(kind: String, ids: List<String>) {
-        c.saveOrder(kind, ids)
+        c.settings.saveOrder(kind, ids)
     }
 
     suspend fun readOrder(kind: String): List<String> = c.orders.value[kind] ?: c.repository.readOrder(kind)

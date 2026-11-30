@@ -1,15 +1,15 @@
-# TickHub 1.0.4 设计文档
+# TickHub 1.0.5 设计文档
 
 | 项目 | 内容 |
 | --- | --- |
 | 项目 | TickHub，Android 端 GitHub Actions 定时任务调度中心 |
-| 版本 | 1.0.4 |
+| 版本 | 1.0.5 |
 | 仓库 | <https://github.com/LucasLu-97/TickHub> |
 | 包名 | `com.lucas.tickhub` |
 | 运行环境 | Android 8.0 / API 26 及以上 |
 | 技术栈 | Kotlin、Jetpack Compose、DataStore、WorkManager、OkHttp、kotlinx.serialization |
 | 发布形态 | GitHub Actions 自动签名 APK，通过 Releases 分发 |
-| 测试 | 60 个 JVM 单测，CI 全量执行 |
+| 测试 | JVM 单测，数量以实测为准，CI 全量执行 |
 
 这份文档描述**当前系统如何工作**，面向接手开发、排障或二次修改的人。用户安装与使用说明以根目录 `README.md` / `README_EN.md` 为准。
 
@@ -189,7 +189,7 @@ AppUseCases              DispatchEngine / AlarmScheduler
 - 应用不内置固定年份数据。用户首次开启法定节假日规则后才会拉取。
 - 每次刷新尝试当前年和次年；任一年成功都算部分成功，但只有当前年有数据才通知「成功」。
 - 用户手动关闭再开启节假日开关，视为强制重新拉取。
-- 成功拉取后只保留 `当前年` 与 `次年` 两年数据，旧年份和更远年份自动清理。
+- 成功拉取后只保留 `当前年` 与 `次年` 两年数据，旧年份和更远年份自动清理。自 1.0.4 起缓存窗口由原先的四年收窄为两年，不再拉取或探测 year+2 及更远年份（核对源码 `HolidayCalendar.refresh()` 的 `targets = listOf(nowYear, nowYear + 1)` 与 `keepRange`）。
 - 次年法定节假日公告可能到年末才发布；未发布时次年按普通日历日处理：周末休息、工作日上班，不再进入 30 天探测。
 - 刷新结果通过通知明确显示年份。
 - 新数据到位后重新计算节假日规则的下一次触发；有在途重试的规则跳过，避免覆盖 retry 闹钟。
@@ -282,8 +282,9 @@ AppUseCases              DispatchEngine / AlarmScheduler
 - 结果追踪有上限，任务完成后立即停止。
 - 调试日志默认关闭，只有用户主动打开才写文件。
 - 节假日数据按需拉取并清理旧年份。
-- release 构建启用 R8 shrink 与资源裁剪，关闭混淆以保持堆栈可读。
-- 没有 native 依赖，只声明 `arm64-v8a` 作为统一的 ABI 过滤，避免将来意外打入多余架构。
+- release 构建启用 R8 shrink 与资源裁剪；`-dontobfuscate` 的取舍：放弃混淆带来的额外体积压缩与逆向门槛，换取可读堆栈和反射稳定性。序列化 serializer / companion、WorkDatabase_Impl、WorkManagerInitializer、InputMerger 等框架反射入口靠精确 keep 规则保护，避免误删导致启动崩溃；过宽的整包 keep 已收窄。
+- `abiFilters` 是预防性约束而非实际依赖需求：项目没有 native 依赖，仍只声明 `arm64-v8a`，防止将来引入依赖时意外打入多余架构。
+- `resourceConfigurations` 限定为 `en` 与 `zh-rCN`，裁剪其它语言的翻译资源。
 - 后台与 UI 共享同一套依赖实例，避免重复初始化。
 
 ---
@@ -292,17 +293,17 @@ AppUseCases              DispatchEngine / AlarmScheduler
 
 版本约定：
 
-- 对外版本：`1.0.4`
-- `versionCode`：`1000400`
+- 对外版本：`1.0.5`
+- `versionCode`：`1000600`
 - Android namespace 与 applicationId 均为 `com.lucas.tickhub`
 
 CI 工作流 `.github/workflows/build-release.yml`：
 
 1. 检出代码，配置 JDK 21 与 Gradle。
 2. 执行 `./gradlew :app:test`。
-3. 校验 R8 keep 规则完整。
-4. 构建 release APK。
-5. 使用 `apksigner` 验证签名：tag 构建拒绝 debug 签名产物，手动触发的 dev 构建则要求 debug 签名。
+3. 校验 R8 keep 规则完整（含禁止整包 keep 回潮），并检查 CHANGELOG 章节存在（前置到构建前）。
+4. 构建 release APK，产物路径精确为 `app/build/outputs/apk/release/app-release.apk`。
+5. 用 `aapt2 dump badging` 断言 package / versionCode / versionName 与 CI 计算值一致；用 `apksigner` 验证签名：tag 构建拒绝 debug 签名产物并精确比对发布证书 SHA-256，手动触发的 dev 构建则要求 debug 签名；同时把 `sha256sum` 写入 CI 日志（不写入 Release body）。
 6. 打 tag 时创建或更新 Release，上传签名 APK。
 
 签名密钥保存在仓库 Secrets，不进入源码。
@@ -310,7 +311,7 @@ CI 工作流 `.github/workflows/build-release.yml`：
 发布正式版：
 
 ```bash
-git tag v1.0.4 && git push origin v1.0.4
+git tag v1.0.5 && git push origin v1.0.5
 ```
 
 手动触发 Actions 走 dev 构建路径：release variant 使用 debug 签名，不接触正式密钥；版本号带 `-dev`、versionCode 很低，产物名也含 `dev`。仅供调试，签名与正式版不同，安装前请先卸载当前版本（无法直接覆盖安装）。
@@ -319,7 +320,7 @@ git tag v1.0.4 && git push origin v1.0.4
 
 ```bash
 ./gradlew assembleRelease \
-  -PversionName=1.0.4 -PversionCode=1000400 \
+  -PversionName=1.0.5 -PversionCode=1000600 \
   -PgithubClientId=<你的 GitHub OAuth Client ID>
 ```
 
@@ -329,10 +330,11 @@ git tag v1.0.4 && git push origin v1.0.4
 
 ## 14. 测试
 
-JVM 单测共 60 个，分布在：
+JVM 单测数量以实测为准，分布在：
 
 - `RuleEngineTest.kt`：基础周期、多时段、漂移、一次性规则校验。
 - `RuleEngineHolidayTest.kt`：法定节假日/工作日、缺数据探测、跨年行为。
+- `ApiResultTest.kt`：GitHub API 响应解析、错误码与错误体映射。
 - `TransitionApplierTest.kt`：规则状态迁移、补跑与重试。
 - `DispatchPolicyTest.kt`：触发策略与边界条件。
 

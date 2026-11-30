@@ -13,6 +13,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -46,6 +47,9 @@ fun WheelPicker(
     val verticalPadding = (viewportHeight - rowHeight) / 2
 
     val context = androidx.compose.ui.platform.LocalContext.current
+    // 幽灵重组时回调可能换成新 lambda；用 rememberUpdatedState 保证 collect 里
+    // 拿到的永远是最新闭包，不会把选择写回旧 ViewModel/旧表单状态。
+    val currentOnSelectedChange by rememberUpdatedState(onSelectedChange)
     // Restart when the item list size changes (e.g. month 31 -> 28 days),
     // otherwise the flow keeps the first composition's `items` capture.
     LaunchedEffect(listState, items.size) {
@@ -53,7 +57,7 @@ fun WheelPicker(
         snapshotFlow { listState.firstVisibleItemIndex }
             .distinctUntilChanged()
             .collect { idx ->
-                onSelectedChange(idx.coerceIn(items.indices))
+                currentOnSelectedChange(idx.coerceIn(items.indices))
                 if (!first) com.lucas.tickhub.util.Haptics.tick(context)
                 first = false
             }

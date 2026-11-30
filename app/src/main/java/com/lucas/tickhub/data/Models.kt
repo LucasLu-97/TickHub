@@ -1,5 +1,6 @@
 package com.lucas.tickhub.data
 
+import androidx.compose.runtime.Immutable
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -28,6 +29,7 @@ data class WorkflowItem(
 )
 
 @Serializable
+@Immutable
 data class ScanSnapshot(
     val repos: List<RepoItem> = emptyList(),
     val workflows: List<WorkflowItem> = emptyList(),
@@ -45,6 +47,7 @@ enum class RuleStatus {
 }
 
 @Serializable
+@Immutable
 data class Rule(
     val id: String,
     val workflowId: Long = 0L,          // legacy single (kept for old saved data)
@@ -83,6 +86,7 @@ enum class TriggerStatus {
 }
 
 @Serializable
+@Immutable
 data class TriggerLog(
     val id: String,
     val ruleId: String,
@@ -137,6 +141,7 @@ data class GhWorkflow(
 )
 
 @Serializable
+@Immutable
 data class GhWorkflowList(
     @SerialName("total_count") val totalCount: Int = 0,
     val workflows: List<GhWorkflow> = emptyList()
@@ -154,6 +159,7 @@ data class GhWorkflowRun(
 )
 
 @Serializable
+@Immutable
 data class GhRunList(
     @SerialName("total_count") val totalCount: Int = 0,
     @SerialName("workflow_runs") val workflowRuns: List<GhWorkflowRun> = emptyList()

@@ -24,7 +24,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -56,11 +56,21 @@ fun ReposScreen(vm: RepoViewModel) {
     var expandedRepo by rememberSaveable { mutableStateOf<Long?>(null) }
     var confirmWf by remember { mutableStateOf<Pair<String, WorkflowItem>?>(null) }
     val orders by vm.orders.collectAsState()
-    var repos by remember { mutableStateOf<List<com.lucas.tickhub.data.RepoItem>>(emptyList()) }
     val savedOrder = orders["repos"] ?: emptyList()
+    // 本地拖拽顺序只在 DataStore 回写前临时覆盖；savedOrder 一变 remember
+    // 自动失效，不再用 LaunchedEffect 把 Flow 数据镜像进 mutableState。
+    var localOrder by remember(savedOrder) { mutableStateOf<List<String>?>(null) }
     // rebuild ordered list from data source + saved order; source-of-truth stays in VM cache
-    LaunchedEffect(snapshot.repos, savedOrder) {
-        repos = vm.applyOrder(snapshot.repos, savedOrder) { it.id.toString() }
+    val repos by remember(snapshot.repos, savedOrder) {
+        derivedStateOf {
+            val ordered = vm.applyOrder(snapshot.repos, savedOrder) { it.id.toString() }
+            val override = localOrder
+            if (override.isNullOrEmpty()) ordered
+            else {
+                val byId = ordered.associateBy { it.id.toString() }
+                override.mapNotNull { byId[it] } + ordered.filter { it.id.toString() !in override }
+            }
+        }
     }
     val lazyListState = androidx.compose.foundation.lazy.rememberLazyListState()
     val reorderState = sh.calvin.reorderable.rememberReorderableLazyListState(lazyListState) { from, to ->
@@ -69,11 +79,12 @@ fun ReposScreen(vm: RepoViewModel) {
             val source = (from.index - 1).coerceIn(0, repos.lastIndex)
             val target = (to.index - 1).coerceIn(0, repos.lastIndex)
             if (source != target) {
-                repos = repos.toMutableList().apply {
+                val newIds = repos.toMutableList().apply {
                     add(target, removeAt(source))
-                }
+                }.map { it.id.toString() }
+                localOrder = newIds
                 haptic() // tick as the dragged card passes another card
-                vm.saveOrder("repos", repos.map { it.id.toString() })
+                vm.saveOrder("repos", newIds)
             }
         }
     }

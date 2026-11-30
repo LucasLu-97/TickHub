@@ -38,7 +38,8 @@ android {
         } ?: 1
         versionName = (project.findProperty("versionName") as? String) ?: "0.0.1-local"
 
-        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        // 只保留应用实际支持的语言资源，裁剪其它语言的翻译资源。
+        resourceConfigurations += listOf("en", "zh-rCN")
 
         // GitHub OAuth App client ID is public by design (no secret).
         // Inject via -PgithubClientId=... at build time; empty = not configured.
@@ -125,7 +126,6 @@ tasks.matching {
 
 dependencies {
     implementation(libs.androidx.core.ktx)
-    implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.activity.compose)
     implementation(platform(libs.androidx.compose.bom))
@@ -141,8 +141,5 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
 
     testImplementation(libs.junit)
-    androidTestImplementation(libs.androidx.junit)
-    androidTestImplementation(libs.androidx.espresso.core)
     debugImplementation(libs.androidx.compose.ui.tooling)
-    debugImplementation(libs.androidx.compose.ui.tooling.preview)
 }

@@ -18,7 +18,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -63,9 +63,22 @@ fun RulesScreen(vm: RuleViewModel) {
     var selectedIds by remember { mutableStateOf(setOf<String>()) }
     var confirmTrigger by remember { mutableStateOf<Rule?>(null) }
     val orders by vm.orders.collectAsState()
-    var orderedRules by remember { mutableStateOf<List<com.lucas.tickhub.data.Rule>>(emptyList()) }
     val savedRuleOrder = orders["rules"] ?: emptyList()
     val savedRepoOrder = orders["repos"] ?: emptyList()
+    // 本地拖拽顺序只在 DataStore 回写前临时覆盖；savedRuleOrder 一变 remember
+    // 自动失效，不再用 LaunchedEffect 把 Flow 数据镜像进 mutableState。
+    var localOrder by remember(savedRuleOrder) { mutableStateOf<List<String>?>(null) }
+    val orderedRules by remember(rules, savedRuleOrder) {
+        derivedStateOf {
+            val ordered = vm.applyOrder(rules, savedRuleOrder) { it.id }
+            val override = localOrder
+            if (override.isNullOrEmpty()) ordered
+            else {
+                val byId = ordered.associateBy { it.id }
+                override.mapNotNull { byId[it] } + ordered.filter { it.id !in override }
+            }
+        }
+    }
     // 分组 key 用 repoId（老数据回退 fullName），避免不同 owner 的同名仓库被合并；
     // fullName 只用来显示短名。
     fun groupKeyOf(rule: com.lucas.tickhub.data.Rule): String =
@@ -75,11 +88,10 @@ fun RulesScreen(vm: RuleViewModel) {
     fun groupNameOf(rule: com.lucas.tickhub.data.Rule): String =
         rule.repoFullName.split("/").lastOrNull().takeUnless { it.isNullOrBlank() } ?: t("未分类")
 
-    val repoKeyOrder = vm.applyOrder(snapshot.repos, savedRepoOrder) { it.id.toString() }
-        .map { "id:${it.id}" }
-
-    LaunchedEffect(rules, savedRuleOrder) {
-        orderedRules = vm.applyOrder(rules, savedRuleOrder) { it.id }
+    // remember 包裹：避免每次重组生成新的 List 实例导致下游 groups 反复重算
+    val repoKeyOrder = remember(snapshot.repos, savedRepoOrder) {
+        vm.applyOrder(snapshot.repos, savedRepoOrder) { it.id.toString() }
+            .map { "id:${it.id}" }
     }
 
     // Group rules by repo, ordered by the repo page's saved order.
@@ -212,10 +224,11 @@ fun RulesScreen(vm: RuleViewModel) {
                         // splice this group's new order back into the global orderedRules
                         val idSet = groupRules.map { it.id }.toSet()
                         var cursor = 0
-                        orderedRules = orderedRules.map { r ->
-                            if (r.id in idSet) newGroupRules.getOrNull(cursor++) ?: r else r
+                        val newIds = orderedRules.map { r ->
+                            if (r.id in idSet) newGroupRules.getOrNull(cursor++)?.id ?: r.id else r.id
                         }
-                        vm.saveOrder("rules", orderedRules.map { it.id })
+                        localOrder = newIds
+                        vm.saveOrder("rules", newIds)
                     }
                 )
             }

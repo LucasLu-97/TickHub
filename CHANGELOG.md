@@ -1,5 +1,24 @@
 # 更新日志
 
+## [1.0.5] - 2026-11-30
+
+### 修复
+
+- 版本与签名校验：发布版本统一为 1.0.5（versionCode 1000600）；CI 用 `aapt2 dump badging` 断言 package / versionCode / versionName 与计算值一致，tag 构建增加发布证书 SHA-256 精确比对（只进 CI 日志，不写入 Release body），CHANGELOG 章节检查前置到构建前，APK 路径精确为 `app-release.apk` 并记录 `sha256sum`。
+- 登录错误码：修正 GitHub OAuth 授权失败时的错误码解析与映射，失败给出可重试提示，不再把错误响应当作授权成功。
+- 多仓库编辑：修复多仓库勾选与编辑状态的串扰，局部刷新不再清空其它仓库已勾选的工作流。
+- 刷新 finally：扫描与下拉刷新在 finally 分支正确释放刷新标志位，异常路径不再卡住后续刷新。
+- 启动阻塞：冷启动不再被同步读取与初始化阻塞，首帧呈现更快。
+- dispatch IO：`workflow_dispatch` 调用切换到 IO 调度器，避免阻塞主线程。
+- StateFlow：UI 状态收敛为 StateFlow，避免重复收集与旧值回写导致的状态抖动。
+- 假日缓存：节假日数据继续按当前年 + 次年两年维护，刷新写入后即时失效旧缓存，跨年切换不再沿用上一年的日期判断。
+- RunTracker：结果追踪只查询未结束的 run，404 / 410 及时收敛，通知显示实际追踪到的工作流数量。
+- R8：收窄过宽 keep，删除 data / datastore / work.impl / room 整包 keep，仅保留 serializer / companion / WorkDatabase_Impl / WorkManagerInitializer / InputMerger 等精确入口；去除重复 keepattributes；保留 `-dontobfuscate` 并记录取舍。
+- resConfigs：`resourceConfigurations` 限定为 `en` 与 `zh-rCN`，裁剪其它语言资源。
+- 合规：移除清单中冗余的 WAKE_LOCK 声明；BootReceiver 去掉 `android:permission` 但保留 `exported="true"`；FileProvider 路径改为 `filesDir/logs`；新增 `THIRD_PARTY_NOTICES.md` 汇总第三方许可。
+- 构建清理：删除不存在的 androidTest 依赖与 `testInstrumentationRunner`、未使用的 `ui-tooling-preview` 与未被直接引用的 `lifecycle-runtime-ktx`，清理版本目录中失效的别名。
+- 测试：补齐 `ApiResultTest.kt` 等 JVM 单测覆盖；文档中的测试数量改为“以实测为准”。
+
 ## [1.0.4] - 2026-11-30
 
 ### 修复

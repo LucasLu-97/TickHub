@@ -1,10 +1,12 @@
 # TickHub release rules.
 # Shrink unused code/dex/resources to cut APK/AAB size and ART (odex/vdex)
 # footprint. Obfuscation stays OFF: readable stack traces + safe reflection.
+# 取舍：-dontobfuscate 牺牲了混淆带来的体积收益与逆向门槛，换取可读堆栈和
+# 反射稳定性；R8 shrink 仍启用，靠下方精确 keep 规则兜住框架反射入口。
 -dontobfuscate
 # No global -dontwarn: targeted rules below cover the known noisy libraries.
 
-# ---- kotlinx.serialization (reflection / generated serializers) ----
+# ---- kotlinx.serialization (generated serializers / companions) ----
 # SettingsState reads serialized rules/logs synchronously at construction. If R8
 # strips the generated $$serializer or its descriptor classes, that read throws
 # immediately and the app flash-crashes on launch. Use the official rule set.
@@ -16,42 +18,36 @@
 -keepclasseswithmembers class kotlinx.serialization.json.** {
     kotlinx.serialization.KSerializer serializer(...);
 }
-# Keep ALL generated serializers (incl. descriptor classes) for our models.
+# Generated serializers (incl. descriptor classes) and companion serializer
+# factories for our own data models. No whole-package data keep: UI/domain/
+# repository remain shrinkable.
 -keep,includedescriptorclasses class com.lucas.tickhub.data.**$$serializer { *; }
 -keepclassmembers class com.lucas.tickhub.data.** {
     *** Companion;
     kotlinx.serialization.KSerializer serializer(...);
 }
-# Keep our data models (serialized by kotlinx.serialization); UI/domain/repository
-# are shrinkable — R8 can inline/strip dead code for a smaller dex.
--keep class com.lucas.tickhub.data.** { *; }
-
 # Enums referenced by name from serialized state.
 -keepclassmembers enum * {
     public static **[] values();
     public static ** valueOf(java.lang.String);
 }
 
-# ---- DataStore / coroutines: reflectively constructed internals ----
--keep class androidx.datastore.** { *; }
+# ---- DataStore / coroutines: silence known warnings only ----
 -dontwarn androidx.datastore.**
 -dontwarn kotlinx.coroutines.**
 
-# ---- WorkManager / Room (framework-instantiated internals) ----
-# The app has no direct Room dependency, but WorkManager 2.x pulls Room in
-# transitively and reflectively constructs WorkDatabase_Impl (Room-generated).
-# Keep both rule families. WorkManagerInitializer reflectively calls
-# WorkDatabase_Impl's no-arg constructor before Application.onCreate.
--keep class androidx.work.impl.** { *; }
--keep class androidx.room.** { *; }
-# App Startup reflectively instantiates initializers (Class.forName via manifest).
--keep class androidx.startup.** { *; }
+# ---- WorkManager / Room: only framework-instantiated entry points ----
+# WorkManager 2.x pulls Room in transitively and reflectively constructs
+# WorkDatabase_Impl (Room-generated). WorkManagerInitializer reflectively calls
+# its no-arg constructor before Application.onCreate. Keep those exact classes,
+# not the whole androidx.work.impl / androidx.room packages.
+-keep class androidx.work.impl.WorkDatabase_Impl { *; }
 -keep class androidx.work.WorkManagerInitializer { *; }
+# App Startup reflectively instantiates initializers (Class.forName via manifest).
 -keep class * extends androidx.startup.Initializer { *; }
-# WorkManager reflectively constructs InputMerger via no-arg ctor.
+# WorkManager reflectively constructs InputMerger / ListenableWorker by no-arg ctor.
 -keep class * extends androidx.work.InputMerger { public <init>(); }
 -keep class * extends androidx.work.ListenableWorker { *; }
--keepattributes InnerClasses, Signature, *Annotation*
 
 # ---- Android components instantiated by framework by name ----
 -keep class * extends android.app.BroadcastReceiver { *; }

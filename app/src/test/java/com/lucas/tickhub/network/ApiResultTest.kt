@@ -46,4 +46,35 @@ class ApiResultTest {
         assertFalse(isRateLimitedError(404, "0", "60", "secondary rate limit"))
         assertFalse(isRateLimitedError(null, null, null, null))
     }
+
+    @Test
+    fun `expired_token 与 expired 都是轮询终态错误`() {
+        assertTrue(tokenPollTerminal("expired_token"))
+        assertTrue(tokenPollTerminal("EXPIRED_TOKEN")) // 大小写不敏感
+        assertTrue(tokenPollTerminal("expired"))
+    }
+
+    @Test
+    fun `access_denied 与客户端配置错误都是轮询终态错误`() {
+        assertTrue(tokenPollTerminal("access_denied"))
+        assertTrue(tokenPollTerminal("invalid_client"))
+        assertTrue(tokenPollTerminal("unsupported_grant_type"))
+        assertTrue(tokenPollTerminal("incorrect_client_credentials"))
+        assertTrue(tokenPollTerminal("device_flow_disabled"))
+    }
+
+    @Test
+    fun `未知 error 与可恢复状态不是终态错误`() {
+        assertFalse(tokenPollTerminal("some_future_github_error"))
+        assertFalse(tokenPollTerminal("authorization_pending"))
+        assertFalse(tokenPollTerminal("slow_down"))
+    }
+
+    @Test
+    fun `缺 access_token 与普通网络错误都按可重试分类`() {
+        // 两种场景都不携带终态错误码，pollLoop 应继续累计网络错误并重试
+        assertFalse(tokenPollTerminal(null))
+        assertFalse(tokenPollTerminal(""))
+        assertFalse(tokenPollTerminal("响应缺少 access_token"))
+    }
 }
