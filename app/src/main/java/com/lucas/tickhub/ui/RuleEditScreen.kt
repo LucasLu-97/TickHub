@@ -254,7 +254,7 @@ fun RuleEditScreen(
                                 // 只与本仓库原始子集比较：没变则原样保留，避免改个名称
                                 // （或编辑多仓库规则中的其它仓库）把重试状态清掉。
                                 val retryChanged = existing != null &&
-                                    wfs.map { it.id }.toSet() != (originalByRepo[repoId] ?: emptySet())
+                                    wfs.map { it.id }.toSet() != (originalByRepo[repoId] ?: emptySet<Long>())
                                 // ONCE 规则改到未来日期后重新启用，否则 COMPLETED 永远不会再触发。
                                 val status = if (type == RuleType.ONCE &&
                                     existing?.status == RuleStatus.COMPLETED &&

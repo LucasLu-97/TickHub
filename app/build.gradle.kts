@@ -39,7 +39,7 @@ android {
         versionName = (project.findProperty("versionName") as? String) ?: "0.0.1-local"
 
         // 只保留应用实际支持的语言资源，裁剪其它语言的翻译资源。
-        resourceConfigurations += listOf("en", "zh-rCN")
+        androidResources.localeFilters += listOf("en", "zh-rCN")
 
         // GitHub OAuth App client ID is public by design (no secret).
         // Inject via -PgithubClientId=... at build time; empty = not configured.
