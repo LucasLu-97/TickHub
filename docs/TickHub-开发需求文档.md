@@ -1,9 +1,9 @@
-# TickHub 1.0.7 设计文档
+# TickHub 1.0.8 设计文档
 
 | 项目 | 内容 |
 | --- | --- |
 | 项目 | TickHub，Android 端 GitHub Actions 定时任务调度中心 |
-| 版本 | 1.0.7 |
+| 版本 | 1.0.8 |
 | 仓库 | <https://github.com/LucasLu-97/TickHub> |
 | 包名 | `com.lucas.tickhub` |
 | 运行环境 | Android 8.0 / API 26 及以上 |
@@ -283,7 +283,7 @@ AppUseCases              DispatchEngine / AlarmScheduler
 - 调试日志默认关闭，只有用户主动打开才写文件。
 - 节假日数据按需拉取并清理旧年份。
 - release 构建启用 R8 shrink 与资源裁剪；`-dontobfuscate` 的取舍：放弃混淆带来的额外体积压缩与逆向门槛，换取可读堆栈和反射稳定性。序列化 serializer / companion、WorkDatabase_Impl、WorkManagerInitializer、InputMerger 等框架反射入口靠精确 keep 规则保护，避免误删导致启动崩溃；过宽的整包 keep 已收窄。
-- `abiFilters` 是预防性约束而非实际依赖需求：项目没有 native 依赖，仍只声明 `arm64-v8a`，防止将来引入依赖时意外打入多余架构。
+- `abiFilters`：项目没有 native 依赖，1.0.8 起不再声明 `arm64-v8a` 过滤，避免无收益的 ABI 限制带来的兼容与构建风险。
 - `resourceConfigurations` 限定为 `en` 与 `zh-rCN`，裁剪其它语言的翻译资源。
 - 后台与 UI 共享同一套依赖实例，避免重复初始化。
 
@@ -293,15 +293,15 @@ AppUseCases              DispatchEngine / AlarmScheduler
 
 版本约定：
 
-- 对外版本：`1.0.7`
-- `versionCode`：`1000800`
+- 对外版本：`1.0.8`
+- `versionCode`：`1000900`
 - Android namespace 与 applicationId 均为 `com.lucas.tickhub`
 
 CI 工作流 `.github/workflows/build-release.yml`：
 
 1. 检出代码，配置 JDK 21 与 Gradle。
 2. 执行 `./gradlew :app:test`。
-3. 校验 R8 keep 规则完整（含禁止整包 keep 回潮），并检查 CHANGELOG 章节存在（前置到构建前）。
+3. 校验 R8 keep 规则完整（含 1.0.5 闪退相关的四条整包 keep 正向校验），并检查 CHANGELOG 章节存在（前置到构建前）。
 4. 构建 release APK，产物路径精确为 `app/build/outputs/apk/release/app-release.apk`。
 5. 用 `aapt2 dump badging` 断言 package / versionCode / versionName 与 CI 计算值一致；用 `apksigner` 验证签名：tag 构建拒绝 debug 签名产物并精确比对发布证书 SHA-256，手动触发的 dev 构建则要求 debug 签名；同时把 `sha256sum` 写入 CI 日志（不写入 Release body）。
 6. 打 tag 时创建或更新 Release，上传签名 APK。
@@ -311,7 +311,7 @@ CI 工作流 `.github/workflows/build-release.yml`：
 发布正式版：
 
 ```bash
-git tag v1.0.7 && git push origin v1.0.7
+git tag v1.0.8 && git push origin v1.0.8
 ```
 
 手动触发 Actions 走 dev 构建路径：release variant 使用 debug 签名，不接触正式密钥；版本号带 `-dev`、versionCode 很低，产物名也含 `dev`。仅供调试，签名与正式版不同，安装前请先卸载当前版本（无法直接覆盖安装）。
@@ -320,7 +320,7 @@ git tag v1.0.7 && git push origin v1.0.7
 
 ```bash
 ./gradlew assembleRelease \
-  -PversionName=1.0.7 -PversionCode=1000800 \
+  -PversionName=1.0.8 -PversionCode=1000900 \
   -PgithubClientId=<你的 GitHub OAuth Client ID>
 ```
 
@@ -334,9 +334,13 @@ JVM 单测数量以实测为准，分布在：
 
 - `RuleEngineTest.kt`：基础周期、多时段、漂移、一次性规则校验。
 - `RuleEngineHolidayTest.kt`：法定节假日/工作日、缺数据探测、跨年行为。
-- `ApiResultTest.kt`：GitHub API 响应解析、错误码与错误体映射。
-- `TransitionApplierTest.kt`：规则状态迁移、补跑与重试。
+- `HolidayRulesTest.kt`：节假日 guard 纯函数——调休补班、有数据时周末不回退放假、缺数据时按普通日历处理。
+- `ApiResultTest.kt`：403/429 限流判定与设备码终态错误码纯函数。
+- `TransitionApplierTest.kt`：规则状态迁移、补跑与重试，含手动触发不覆盖 pending retry。
+- `RepositoryPureTest.kt`：排序、日志裁剪与仓库改名同步等纯函数。
 - `DispatchPolicyTest.kt`：触发策略与边界条件。
+- `L10nTest.kt`：文案占位符替换与双语模板格式化。
+- `RuleTypeLabelsTest.kt`：规则类型文案覆盖全部类型（含废弃别名）。
 
 domain 层不依赖 Android，因此可直接单测。scheduler 与 repository 的关键状态迁移通过纯函数与可测策略类拆出。
 

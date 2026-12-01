@@ -240,12 +240,20 @@ fun SettingsScreen(vm: SettingsViewModel, onOpenLogs: (() -> Unit)? = null) {
             }
             Spacer(Modifier.height(16.dp))
 
+            // 开关与日志入口合并：点左侧文字区进入日志页，右侧开关独立切换。
             Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(modifier = Modifier.weight(1f)) {
+                        Column(
+                            modifier = Modifier.weight(1f).clickable(
+                                role = androidx.compose.ui.semantics.Role.Button,
+                                onClickLabel = t("打开调试日志")
+                            ) { com.lucas.tickhub.util.Haptics.tick(context); onOpenLogs?.invoke() }
+                                .semantics { contentDescription = t("打开调试日志") }
+                        ) {
                             Text(t("调试日志"), style = MaterialTheme.typography.titleMedium)
-                            Text(t("默认关闭以省电；排障时开启，可在日志页导出"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Spacer(Modifier.height(4.dp))
+                            Text(t("开关即入口：点此查看/导出日志；默认关闭以省电"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text(t("日志可能包含用户名和私有仓库名，分享前请检查"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
                         }
                         MiuixSwitch(checked = debugLog, onCheckedChange = { vm.setDebugLogEnabled(it) }, description = t("调试日志"))
@@ -279,23 +287,6 @@ fun SettingsScreen(vm: SettingsViewModel, onOpenLogs: (() -> Unit)? = null) {
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                }
-            }
-            Spacer(Modifier.height(16.dp))
-
-            val logsLabel = t("打开调试日志")
-            Card(
-                modifier = Modifier.fillMaxWidth().clickable(
-                    role = androidx.compose.ui.semantics.Role.Button,
-                    onClickLabel = t("调试日志")
-                ) { com.lucas.tickhub.util.Haptics.tick(context); onOpenLogs?.invoke() }
-                    .semantics { contentDescription = logsLabel },
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text(t("调试日志"), style = MaterialTheme.typography.titleMedium)
-                    Spacer(Modifier.height(4.dp))
-                    Text(t("记录运行过程，可导出排查问题"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             Spacer(Modifier.height(16.dp))

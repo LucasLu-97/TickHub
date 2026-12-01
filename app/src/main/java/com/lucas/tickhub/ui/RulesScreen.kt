@@ -37,17 +37,6 @@ import com.lucas.tickhub.domain.RuleEngine
 import com.lucas.tickhub.util.Haptics
 import sh.calvin.reorderable.ReorderableItem
 
-@Suppress("DEPRECATION")
-private val TYPE_LABELS = mapOf(
-    RuleType.ONCE to "单次",
-    RuleType.DAILY to "每天",
-    RuleType.WEEKLY to "每周",
-    RuleType.LEGAL_WORKDAY to "法定工作日",
-    RuleType.LEGAL_HOLIDAY to "法定节假日",
-    RuleType.EVERY_N_DAYS to "每隔X天",
-    RuleType.WEEKDAYS to "法定工作日"
-)
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RulesScreen(vm: RuleViewModel) {
@@ -247,7 +236,7 @@ private fun RuleCardContent(rule: Rule, onToggle: (Boolean) -> Unit, onEdit: () 
         val timeText = rule.timeSlots.ifEmpty { listOf(String.format("%02d:%02d", rule.hour, rule.minute)) }.joinToString(t("、"))
         val cycleText = when (rule.type) {
             RuleType.EVERY_N_DAYS -> t("每隔 ") + "${rule.intervalDays}" + t(" 天")
-            else -> t(TYPE_LABELS[rule.type] ?: rule.type.name)
+            else -> t(RULE_TYPE_LABELS[rule.type] ?: rule.type.name)
         }
         Text("$cycleText · $timeText", style = MaterialTheme.typography.bodyMedium)
         rule.effectiveFireAt?.let {

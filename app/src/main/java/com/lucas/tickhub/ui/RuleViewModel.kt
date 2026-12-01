@@ -35,15 +35,39 @@ class RuleViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val (next, effective) = c.repository.computeNextFire(rule, LocalDateTime.now())
             val base = next?.let { RuleEngine.toEpochMillis(it) }
-            val finalRule = rule.copy(
-                nextFireAt = base,
-                effectiveFireAt = effective,
-                createdAt = if (rule.createdAt == 0L) System.currentTimeMillis() else rule.createdAt
-            )
-            c.repository.saveRule(finalRule)
+            val createdAt = if (rule.createdAt == 0L) System.currentTimeMillis() else rule.createdAt
+            // 从最新提交态 patch：只写新算出的调度字段，retry 三元组保留 cur 的值，
+            // 绝不用 UI 里读到的旧快照覆盖并发 Worker 刚挂上的 pending retry。
+            val committed = c.repository.updateRuleFields(rule.id) { cur ->
+                rule.copy(
+                    nextFireAt = base,
+                    effectiveFireAt = effective,
+                    createdAt = createdAt,
+                    retryAt = cur.retryAt,
+                    retryPlannedAt = cur.retryPlannedAt,
+                    retryFailedWfIds = cur.retryFailedWfIds
+                )
+            }
+            val stored = if (committed != null) committed else {
+                // 新规则尚未入库：整条写入，此时它的 retry 三元组本来就是空的。
+                val finalRule = rule.copy(
+                    nextFireAt = base, effectiveFireAt = effective, createdAt = createdAt
+                )
+                c.repository.saveRule(finalRule)
+                finalRule
+            }
             c.alarmScheduler.cancel(rule.id)
-            if (finalRule.status == RuleStatus.ENABLED && effective != null && base != null) {
-                c.alarmScheduler.scheduleWithSlot(finalRule, triggerAt = effective, plannedAt = base)
+            if (stored.status == RuleStatus.ENABLED) {
+                val now = System.currentTimeMillis()
+                // 从最新提交态判断：未来 retry 已占用同一 PendingIntent，
+                // 此时不能注册普通槽闹钟，否则会把 pending retry 覆盖掉。
+                val retryAt = stored.retryAt
+                val retryPlannedAt = stored.retryPlannedAt
+                if (retryAt != null && retryPlannedAt != null && retryAt > now) {
+                    c.alarmScheduler.scheduleRetry(stored.id, stored.workflowName, retryAt, retryPlannedAt)
+                } else if (base != null && effective != null) {
+                    c.alarmScheduler.scheduleWithSlot(stored, triggerAt = effective, plannedAt = base)
+                }
             }
         }
     }

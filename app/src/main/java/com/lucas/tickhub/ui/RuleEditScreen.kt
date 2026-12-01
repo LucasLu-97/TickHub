@@ -37,12 +37,6 @@ import com.lucas.tickhub.util.Haptics
 import java.time.LocalDate
 import java.util.UUID
 
-@Suppress("DEPRECATION")
-private val TYPE_LABELS = mapOf(
-    RuleType.ONCE to "单次", RuleType.DAILY to "每天", RuleType.WEEKLY to "每周",
-    RuleType.LEGAL_WORKDAY to "法定工作日", RuleType.LEGAL_HOLIDAY to "法定节假日",
-    RuleType.EVERY_N_DAYS to "每隔X天", RuleType.WEEKDAYS to "法定工作日"
-)
 private val WEEKDAY_LABELS = mapOf(1 to "一", 2 to "二", 3 to "三", 4 to "四", 5 to "五", 6 to "六", 7 to "日")
 
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
@@ -170,7 +164,7 @@ fun RuleEditScreen(
                 FilterChip(
                     selected = type == tp,
                     onClick = { clearError(); type = tp; Haptics.tick(context) },
-                    label = { Text(t(TYPE_LABELS[tp] ?: tp.name), maxLines = 1) }
+                    label = { Text(t(RULE_TYPE_LABELS[tp] ?: tp.name), maxLines = 1) }
                 )
             }
         }

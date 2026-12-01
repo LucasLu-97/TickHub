@@ -33,20 +33,24 @@ object AppServices {
         var authExpiredListener: () -> Unit = {}
 
         val api = GitHubApi()
-        val tokenStore = TokenStore(app)
-        val repository = AppRepository(app, api)
-        val alarmScheduler = AlarmScheduler(app)
+        // 重字段按需初始化：BootReceiver/Worker 只取其一时不支付 Keystore、
+        // Room/DataStore 与 AlarmManager 的构造成本；appScope 保持立即创建。
+        val tokenStore by lazy { TokenStore(app) }
+        val repository by lazy { AppRepository(app, api) }
+        val alarmScheduler by lazy { AlarmScheduler(app) }
         // Single engine for both UI and background, built from the shared
         // dependencies above (no hand-built duplicates inside the engine).
         // 401 invokes the registered listener — no-op until the UI registers one.
-        val dispatchEngine = DispatchEngine(
-            app,
-            onAuthExpired = { authExpiredListener() },
-            api = api,
-            tokenStore = tokenStore,
-            repository = repository,
-            alarmScheduler = alarmScheduler
-        )
+        val dispatchEngine by lazy {
+            DispatchEngine(
+                app,
+                onAuthExpired = { authExpiredListener() },
+                api = api,
+                tokenStore = tokenStore,
+                repository = repository,
+                alarmScheduler = alarmScheduler
+            )
+        }
     }
 
     @Volatile

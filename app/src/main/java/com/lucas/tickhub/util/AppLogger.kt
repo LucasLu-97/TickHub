@@ -8,11 +8,13 @@ import java.io.FileOutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.Executors
 
 /**
  * Lightweight on-device debug logger. Writes a rolling text file so users can
- * export logs for diagnosis. NEVER log tokens, device codes, repo full names,
- * or credentials — 调用方只传脱敏后的消息。
+ * export logs for diagnosis.
+ * 安全约定：message 由调用方脱敏后再传入（不得含 token / 设备码 / 仓库全名 /
+ * 凭据）；throwable 只记录异常类型，不记录其 message。
  */
 object AppLogger {
 
@@ -28,11 +30,17 @@ object AppLogger {
     private var lastFlushAt = 0L
     private val fmt = SimpleDateFormat("MM-dd HH:mm:ss.SSS", Locale.getDefault())
     private val lock = Any()
+    // 单线程 IO：trim 的整文件读写投递到这里，不在调用线程做。
+    // FIFO + trim 内部复用 lock，保证裁剪相对写/读/清空仍严格有序。
+    private val ioExecutor = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "tickhub-log-io").apply { isDaemon = true }
+    }
     // Opt-in: 默认 false。唯一写入方是 SettingsState 的 debugLogEnabled collect。
     @Volatile var enabled: Boolean = false
 
     private var writesSinceTrim = 0
-    private const val TRIM_EVERY = 50 // readLines() rewrites the whole file — don't do it per line
+    // 整文件重写很贵：每 50 行投递一次到 IO 线程，不在调用线程做。
+    private const val TRIM_EVERY = 50
 
     fun init(context: Context) {
         if (logFile != null) return
@@ -91,7 +99,9 @@ object AppLogger {
                 }
                 if (++writesSinceTrim >= TRIM_EVERY) {
                     writesSinceTrim = 0
-                    trim(logFile ?: return)
+                    val file = logFile ?: return
+                    // 在锁内投递以保持裁剪顺序；整文件读写由 IO 线程执行。
+                    ioExecutor.execute { trim(file) }
                 }
             } catch (e: Exception) {
                 Log.e(TAG, "write log failed: ${e.javaClass.simpleName}")
@@ -99,14 +109,23 @@ object AppLogger {
         }
     }
 
+    /** 整文件裁剪：只在 IO 线程执行，并在 lock 内与 write/readAll/clear 串行。 */
     private fun trim(file: File) {
-        // 裁剪要整文件重写：先落盘并释放 writer，避免缓冲内容丢失或错位。
-        runCatching { writer?.flush(); writer?.close() }
-        val lines = file.readLines()
-        if (lines.size > MAX_LINES) {
-            file.writeText(lines.takeLast(MAX_LINES).joinToString("\n") + "\n")
+        synchronized(lock) {
+            // 裁剪要整文件重写：先落盘并释放 writer，避免缓冲内容丢失或错位。
+            runCatching { writer?.flush(); writer?.close() }
+            try {
+                val lines = file.readLines()
+                if (lines.size > MAX_LINES) {
+                    file.writeText(lines.takeLast(MAX_LINES).joinToString("\n") + "\n")
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "trim log failed: ${e.javaClass.simpleName}")
+            } finally {
+                // 失败也要恢复 writer，否则后续日志全部丢失。
+                reopenWriter()
+            }
         }
-        reopenWriter()
     }
 
     fun readAll(): String = synchronized(lock) {

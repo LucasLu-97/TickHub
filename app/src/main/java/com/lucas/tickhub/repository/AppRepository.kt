@@ -82,7 +82,6 @@ class AppRepository(private val context: Context, private val api: GitHubApi) {
      */
     private fun <T> decodeFlow(
         key: Preferences.Key<String>,
-        backupKey: Preferences.Key<String>,
         fallback: T,
         label: String,
         decoder: (String) -> T
@@ -101,7 +100,7 @@ class AppRepository(private val context: Context, private val api: GitHubApi) {
     }
 
     val snapshot: Flow<ScanSnapshot> = decodeFlow(
-        snapshotKey, snapshotBackupKey, ScanSnapshot(), "snapshot"
+        snapshotKey, ScanSnapshot(), "snapshot"
     ) { json.decodeFromString<ScanSnapshot>(it) }
 
     val loggedInUser: Flow<String?> = context.dataStore.data.map { it[tokenUserKey] }
@@ -110,11 +109,11 @@ class AppRepository(private val context: Context, private val api: GitHubApi) {
     suspend fun loggedInUserOnce(): String? = loggedInUser.first()
 
     val rules: Flow<List<Rule>> = decodeFlow(
-        rulesKey, rulesBackupKey, emptyList(), "rules"
+        rulesKey, emptyList(), "rules"
     ) { json.decodeFromString<List<Rule>>(it) }
 
     val logs: Flow<List<TriggerLog>> = decodeFlow(
-        logsKey, logsBackupKey, emptyList(), "logs"
+        logsKey, emptyList(), "logs"
     ) { json.decodeFromString<List<TriggerLog>>(it) }
 
     /**
@@ -528,26 +527,6 @@ class AppRepository(private val context: Context, private val api: GitHubApi) {
         val raw = context.dataStore.data.first()[orderKey(kind)] ?: return emptyList()
         return try { json.decodeFromString(raw) } catch (e: Exception) { emptyList() }
     }
-
-    /** Cold-start optimisation: ONE DataStore read instead of eight separate
-     *  `first()` calls. Same values, far less main-thread IO at startup. */
-    suspend fun readInitialPrefsOnce(): InitialPrefs = runCatching {
-        context.dataStore.data.first().let { p ->
-            fun decodeOrder(kind: String): List<String> {
-                val raw = p[orderKey(kind)] ?: return emptyList()
-                return try { json.decodeFromString(raw) } catch (e: Exception) { emptyList() }
-            }
-            InitialPrefs(
-                orders = listOf("repos", "rules", "logs").associateWith { decodeOrder(it) },
-                showExecution = p[showExecutionKey] ?: true,
-                runTracking = p[runTrackingKey] ?: true,
-                haptics = p[hapticsKey] ?: true,
-                holiday = p[holidayEnabledKey] ?: false,
-                themeMode = p[themeModeKey] ?: 2,
-                debugLog = p[debugLogKey] ?: false
-            )
-        }
-    }.getOrDefault(InitialPrefs())
 
     /** Apply a saved id order to a list, keeping any new items at the end.
      *  纯逻辑已下沉到 RepositoryPure，保留薄转发供现有 ViewModel 调用。 */

@@ -143,16 +143,44 @@ class RuleEngineHolidayTest {
     }
 
     @Test
-    fun `resync skips disabled rules and rules with pending retry`() {
+    fun `resync skips disabled rules and any rule with a retry`() {
         val now = 1_700_000_000_000L
-        assertTrue(RuleEngine.shouldResyncHolidayRule(RuleType.LEGAL_HOLIDAY, true, null, now))
-        assertTrue(RuleEngine.shouldResyncHolidayRule(RuleType.LEGAL_WORKDAY, true, null, now))
+        assertTrue(RuleEngine.shouldResyncHolidayRule(RuleType.LEGAL_HOLIDAY, true, null))
+        assertTrue(RuleEngine.shouldResyncHolidayRule(RuleType.LEGAL_WORKDAY, true, null))
         // Pending retry would be clobbered by rescheduling — skip.
-        assertFalse(RuleEngine.shouldResyncHolidayRule(RuleType.LEGAL_HOLIDAY, true, now + 60_000L, now))
-        // An already-elapsed retry is safe to resync.
-        assertTrue(RuleEngine.shouldResyncHolidayRule(RuleType.LEGAL_HOLIDAY, true, now - 60_000L, now))
+        assertFalse(RuleEngine.shouldResyncHolidayRule(RuleType.LEGAL_HOLIDAY, true, now + 60_000L))
+        // 逾期 retry 也绝不 resync：它带着失败工作流子集，交 catchUpMissed 补跑。
+        assertFalse(RuleEngine.shouldResyncHolidayRule(RuleType.LEGAL_HOLIDAY, true, now - 60_000L))
+        assertFalse(RuleEngine.shouldResyncHolidayRule(RuleType.LEGAL_WORKDAY, true, now - 60_000L))
         // Disabled / non-holiday rules never resync.
-        assertFalse(RuleEngine.shouldResyncHolidayRule(RuleType.LEGAL_HOLIDAY, false, null, now))
-        assertFalse(RuleEngine.shouldResyncHolidayRule(RuleType.DAILY, true, null, now))
+        assertFalse(RuleEngine.shouldResyncHolidayRule(RuleType.LEGAL_HOLIDAY, false, null))
+        assertFalse(RuleEngine.shouldResyncHolidayRule(RuleType.DAILY, true, null))
+    }
+
+    @Test
+    fun `deep night slot keeps holiday ownership when drift crosses midnight`() {
+        // 槽位 23:50 属于 10-07（法定假日），30 分钟漂移把唤醒推到 10-08 00:20。
+        val planned = LocalDateTime.of(2026, 10, 7, 23, 50)
+        val effective = LocalDateTime.of(2026, 10, 8, 0, 20)
+        val plannedAt = RuleEngine.toEpochMillis(planned)
+        val effectiveAt = RuleEngine.toEpochMillis(effective)
+        // 自动槽（含 makeup）的校验锚点必须是 base plannedAt，漂移不能改变归属日。
+        assertEquals(plannedAt, RuleEngine.holidayValidationAt(plannedAt, effectiveAt))
+        assertEquals(plannedAt, RuleEngine.holidayValidationAt(plannedAt, null))
+        // 语义对照：按 plannedAt 的日期 10-07 是假日 → 有效；
+        // 若误用漂移后的 10-08（普通工作日），LEGAL_HOLIDAY 会被错误跳过。
+        assertTrue(RuleEngine.holidaySlotValid(
+            RuleType.LEGAL_HOLIDAY, true, isHoliday(planned.toLocalDate()), false
+        ))
+        assertFalse(RuleEngine.holidaySlotValid(
+            RuleType.LEGAL_HOLIDAY, true, isHoliday(effective.toLocalDate()), true
+        ))
+        // LEGAL_WORKDAY 同理：10-08 是工作日，10-07 不是。
+        assertTrue(RuleEngine.holidaySlotValid(
+            RuleType.LEGAL_WORKDAY, true, isWorkday(effective.toLocalDate()), false
+        ))
+        assertFalse(RuleEngine.holidaySlotValid(
+            RuleType.LEGAL_WORKDAY, true, isWorkday(planned.toLocalDate()), true
+        ))
     }
 }

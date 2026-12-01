@@ -30,11 +30,13 @@ class AppGraph private constructor(val app: Application) {
 
     // 必要对象：ViewModel / StartupMaintenance 直接持有，避免逐方法转发。
     val authState = AuthState(tokenStore)
+    val settings = SettingsState(repository, appScope)
+    // 先创建统一业务门面，再注册 401 监听，监听器才能复用 invalidateSession。
+    private val useCases = AppUseCases(app, repository, tokenStore, alarmScheduler, appScope, authState)
+
     // Register UI-state sync on the shared engine: a 401 from ANY dispatch
     // (UI or background Worker) reflects immediately, with no reverse dependency.
-    init { services.authExpiredListener = { authState.updateLogin { LoginUiState() } } }
-    val settings = SettingsState(repository, appScope)
-    private val useCases = AppUseCases(app, repository, tokenStore, alarmScheduler, appScope, authState)
+    init { services.authExpiredListener = { useCases.invalidateSession(SessionReason.TOKEN_REVOKED) } }
 
     // Ephemeral UI state
     val login: StateFlow<LoginUiState> get() = authState.login
@@ -51,7 +53,7 @@ class AppGraph private constructor(val app: Application) {
     val debugLogFlow: StateFlow<Boolean> get() = settings.debugLogEnabled
 
     // Cross-cutting business actions（不是纯 setter，保留薄门面）
-    /** 统一会话失效入口：TOKEN_REVOKED 仅清 token；USER_LOGOUT 额外清数据。 */
+    /** 统一会话失效入口：两者都停调度并清 token；USER_LOGOUT 额外清数据。 */
     fun invalidateSession(reason: SessionReason) = useCases.invalidateSession(reason)
     fun logout() = useCases.logout()
     fun setLanguage(lang: com.lucas.tickhub.util.L10n.Lang) = useCases.setLanguage(lang)
@@ -60,7 +62,7 @@ class AppGraph private constructor(val app: Application) {
     // with a plain stateIn and an empty initial value so cold start never blocks
     // the main thread. A brief empty first frame beats an ANR risk.
     private fun <T> kotlinx.coroutines.flow.Flow<T>.asState(initial: T): StateFlow<T> =
-        stateIn(appScope, SharingStarted.Eagerly, initial)
+        stateIn(appScope, SharingStarted.WhileSubscribed(5_000), initial)
 
     val snapshot: StateFlow<com.lucas.tickhub.data.ScanSnapshot> =
         repository.snapshot.asState(com.lucas.tickhub.data.ScanSnapshot())

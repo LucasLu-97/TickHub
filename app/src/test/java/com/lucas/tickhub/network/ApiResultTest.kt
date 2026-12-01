@@ -1,5 +1,6 @@
 package com.lucas.tickhub.network
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -76,5 +77,24 @@ class ApiResultTest {
         assertFalse(tokenPollTerminal(null))
         assertFalse(tokenPollTerminal(""))
         assertFalse(tokenPollTerminal("响应缺少 access_token"))
+    }
+
+    @Test
+    fun `终态错误码按机器码分别映射中文文案`() {
+        assertEquals("设备码已过期，请重新发起", terminalPollMessage("expired_token"))
+        assertEquals("设备码已过期，请重新发起", terminalPollMessage("expired"))
+        assertEquals("你拒绝了授权", terminalPollMessage("access_denied"))
+        assertEquals("GitHub 未启用设备码登录，请检查 OAuth App 配置", terminalPollMessage("device_flow_disabled"))
+        assertEquals("GitHub Client ID 未配置或无效，请检查 OAuth App 配置", terminalPollMessage("invalid_client"))
+        assertEquals("GitHub 授权配置错误，请检查 Client ID 与 Secret", terminalPollMessage("unsupported_grant_type"))
+        assertEquals("GitHub 授权配置错误，请检查 Client ID 与 Secret", terminalPollMessage("incorrect_client_credentials"))
+    }
+
+    @Test
+    fun `未知错误码回退到通用提示且大小写空白归一`() {
+        assertEquals("授权失败，请重试", terminalPollMessage("some_future_github_error"))
+        assertEquals("授权失败，请重试", terminalPollMessage(null))
+        assertEquals("授权失败，请重试", terminalPollMessage(""))
+        assertEquals("你拒绝了授权", terminalPollMessage("  ACCESS_DENIED  "))
     }
 }

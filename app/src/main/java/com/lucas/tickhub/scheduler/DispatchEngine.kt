@@ -167,10 +167,11 @@ class DispatchEngine(
         // before dispatching; if data is still missing or the date is not a real
         // holiday/workday, skip and recompute so the rule stays alive. Manual
         // triggers (advance=false) are exempt — an explicit tap always dispatches.
-        // Use the actual wake time (after drift), not the base slot: a slot near
-        // midnight can drift into the next day and change holiday validity.
-        val actualFireAt = rule.effectiveFireAt ?: plannedAt
-        if (advance && !repository.isHolidaySlotValid(rule, actualFireAt)) {
+        // 自动槽（含 makeup/retry）按 base plannedAt 校验假日归属：漂移只改变
+        // 唤醒时刻，深夜槽跨零点不能让已排定的假日槽被误判成次日而跳过。
+        if (advance && !repository.isHolidaySlotValid(
+                rule, RuleEngine.holidayValidationAt(plannedAt, rule.effectiveFireAt)
+            )) {
             AppLogger.w("Engine", "rule=${rule.id.take(8)} slot not a valid holiday/workday (data missing or mismatch) -> skip, recompute")
             val (next, effective) = repository.computeNextFire(rule, java.time.LocalDateTime.now())
             val base = next?.let { RuleEngine.toEpochMillis(it) }
@@ -365,13 +366,17 @@ class DispatchEngine(
         val transition = buildTransition(rule, plannedAt, allSuccess, advance, failedWfIds, httpCode, if (isMakeup) plannedAt else null, snap.logs)
         val updated = repository.commitDispatchOutcome(log, startTracking, rule.id, transition)
 
-        if (startTracking) {
-            RunTrackerWorker.enqueue(context, logId, rule.id)
-            AppLogger.i("Engine", "tracking started log=${logId.take(8)}")
-        }
-
-        // Re-register alarm from the COMMITTED rule (not the stale input object).
+        // Re-register alarm from the COMMITTED rule FIRST: anything below can throw
+        // (e.g. tracker enqueue), and a late failure must never leave the slot
+        // committed but with no alarm armed.
         updated?.let { postCommitSchedule(it, transition) }
+
+        if (startTracking) {
+            // 跟踪链只是结果通知，不能反过来影响已提交的槽位闹钟。
+            runCatching { RunTrackerWorker.enqueue(context, logId, rule.id) }
+                .onSuccess { AppLogger.i("Engine", "tracking started log=${logId.take(8)}") }
+                .onFailure { AppLogger.e("Engine", "tracking enqueue failed log=${logId.take(8)}", it) }
+        }
 
         // Serial catch-up: if this was a makeup slot and the committed next slot
         // is STILL overdue, chain one more makeup. Each make-up advances from its
@@ -528,15 +533,11 @@ class DispatchEngine(
         // M2: permanent HTTP errors must not burn 5 retries over 75 minutes.
         // 401 = token revoked (needs re-login), 404/422 = bad config.
         if (httpCode == 401) {
-            AppLogger.w("Engine", "rule=${rule.id.take(8)} 401 unauthorized -> clear token, re-login required")
-            tokenStore.clearSync() // next launch shows logged-out; no pointless retries
-            // Tell the composition root to reflect the invalidation in UI state.
-            // No direct di/ui dependency here — the callback is injected.
+            AppLogger.w("Engine", "rule=${rule.id.take(8)} 401 unauthorized -> cancel alarms, re-login required")
+            // 清 token / UI 失效 / 通知统一由组合根注入的 onAuthExpired 处理；
+            // 这里只负责让本次提交撤销闹钟，不再直接 clearSync/notify。
             onAuthExpired()
-            // Make the invalidation visible now (not only on next launch), and
-            // let the tap open the app so the user can re-authorize.
-            com.lucas.tickhub.util.NotificationHelper.notifyAuthExpired(context)
-            return advanceTransition(rule)
+            return advanceTransition(rule).copy(cancelAlarms = true)
         }
         if (DispatchPolicy.isPermanentHttpError(httpCode)) {
             AppLogger.w("Engine", "rule=${rule.id.take(8)} permanent HTTP $httpCode -> advance")
@@ -562,6 +563,17 @@ class DispatchEngine(
     private fun postCommitSchedule(
         updated: Rule, transition: com.lucas.tickhub.repository.DispatchTransition
     ) {
+        // 授权失效（401）等场景：本次提交只撤闹钟，绝不再挂任何重试/普通槽。
+        if (transition.cancelAlarms) {
+            alarmScheduler.cancel(updated.id)
+            return
+        }
+        rescheduleFromCommitted(updated)
+    }
+
+    /** Re-arm from the COMMITTED rule (never the stale input snapshot). Shared
+     *  by the normal post-commit path and the "exception after commit" recovery. */
+    private fun rescheduleFromCommitted(updated: Rule) {
         // C-1: any non-ENABLED rule (DISABLED/COMPLETED) must have NO alarm,
         // including a retry — check this BEFORE the retry branch.
         if (updated.status != RuleStatus.ENABLED) {
@@ -575,7 +587,7 @@ class DispatchEngine(
             alarmScheduler.scheduleRetry(updated.id, updated.workflowName, updated.retryAt, updated.retryPlannedAt)
             return
         }
-        if (updated.status == RuleStatus.ENABLED) scheduleAt(updated, updated.effectiveFireAt ?: updated.nextFireAt ?: return)
+        scheduleAt(updated, updated.effectiveFireAt ?: updated.nextFireAt ?: return)
     }
 
     /** Called when execute() throws unexpectedly: log the failure and use the
@@ -592,7 +604,10 @@ class DispatchEngine(
                 (it.status == TriggerStatus.SUCCESS || it.status == TriggerStatus.MAKEUP)
         }
         if (alreadyCommitted) {
-            AppLogger.w("Engine", "exception after committed success, skip retry to avoid duplicate rule=${ruleId.take(8)}")
+            AppLogger.w("Engine", "exception after committed success, restore alarm only rule=${ruleId.take(8)}")
+            // 同槽已提交：不能再写 FAILED 日志或重新 dispatch（会重复签到），
+            // 但异常可能正好发生在 re-arm 之前，必须从最新提交态恢复闹钟。
+            rescheduleFromCommitted(rule)
             return
         }
         val log = com.lucas.tickhub.data.TriggerLog(

@@ -16,9 +16,10 @@ import androidx.security.crypto.MasterKey
  */
 class TokenStore(context: Context) {
 
-    init { prefsFor(context) } // eagerly initialise the process-wide prefs once
+    private val appContext = context.applicationContext
 
     fun getToken(): String? {
+        prefsFor(appContext) // 首次读取时才初始化进程级 Keystore/EncryptedSharedPreferences
         val stored = runCatching { sharedPrefs?.getString(KEY_TOKEN, null) }
             .getOrElse { demote(); null }
         return (stored ?: transientToken)?.takeIf { it.isNotBlank() }
@@ -27,6 +28,7 @@ class TokenStore(context: Context) {
     /** Returns true if the token was securely persisted; false means Keystore is
      *  unavailable and the token lives only in process memory (lost on restart). */
     fun saveToken(token: String): Boolean {
+        prefsFor(appContext) // 首次写入时才初始化，构造 TokenStore 不再阻塞调用方
         val p = sharedPrefs
         if (p == null) {
             transientToken = token

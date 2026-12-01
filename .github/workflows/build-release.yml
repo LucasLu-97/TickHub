@@ -141,6 +141,15 @@ jobs:
           done
           # 1.0.5 经验：data/datastore/work/room 的整包 keep 是运行时必需的
           # 安全底线，不再禁止回潮；体积优化必须让位于扫描/反序列化正确性。
+          # 四条整包 keep 正向校验：缺任意一条都会让首次扫描写入后反序列化失败，
+          # 表现为扫描后闪退、此后一进仓库页就闪退（1.0.5 回归）。
+          for rule in \
+            '-keep class com.lucas.tickhub.data.** { *; }' \
+            '-keep class androidx.datastore.** { *; }' \
+            '-keep class androidx.work.impl.** { *; }' \
+            '-keep class androidx.room.** { *; }'; do
+            tr -d '\r' < app/proguard-rules.pro | grep -Fxq -- "$rule" || { echo "MISSING keep rule: $rule"; exit 1; }
+          done
           echo "R8 keep rules present"
 
       - name: Build release APK (R8; dev-build aware)
@@ -189,8 +198,11 @@ jobs:
         run: |
           set -euo pipefail
           APK="TickHub-v${VERSION_NAME}.apk"
-          AAPT2=$(find "$ANDROID_HOME/build-tools" -name aapt2 -type f | head -1)
+          # 按 build-tools 版本目录排序取最新版本，避免 head -1 选中旧工具。
+          AAPT2=$(find "$ANDROID_HOME/build-tools" -name aapt2 -type f | sort -V | tail -1)
           [ -n "$AAPT2" ] && [ -x "$AAPT2" ] || { echo "aapt2 not found"; exit 1; }
+          echo "Using aapt2: $AAPT2"
+          "$AAPT2" version
           BADGING=$("$AAPT2" dump badging "$APK")
           PACKAGE_LINE=$(printf '%s\n' "$BADGING" | grep -m1 '^package: ' || true)
           [ -n "$PACKAGE_LINE" ] || { echo "aapt2 badging has no package line"; exit 1; }
@@ -210,8 +222,11 @@ jobs:
         run: |
           set -euo pipefail
           APK="TickHub-v${VERSION_NAME}.apk"
-          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | head -1)
+          # 同 aapt2：按版本排序取最新，避免旧版证书输出格式导致误判。
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)
           [ -n "$APKSIGNER" ] && [ -x "$APKSIGNER" ] || { echo "apksigner not found"; exit 1; }
+          echo "Using apksigner: $APKSIGNER"
+          "$APKSIGNER" version
           CERTS=$("$APKSIGNER" verify --print-certs "$APK")
           printf '%s\n' "$CERTS"
           if [ "$IS_DEV" = "true" ]; then

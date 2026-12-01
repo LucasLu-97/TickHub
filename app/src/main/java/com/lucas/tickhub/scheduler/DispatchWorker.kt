@@ -10,6 +10,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.workDataOf
 import com.lucas.tickhub.util.AppLogger
+import kotlinx.coroutines.CancellationException
 
 /**
  * WorkManager worker that performs the actual dispatch in the background,
@@ -36,8 +37,11 @@ class DispatchWorker(appContext: Context, params: WorkerParameters) : CoroutineW
             val status = engine.execute(ruleId, isMakeup, plannedAt, advance, chainDepth)
             AppLogger.i("Worker", "DONE rule=${ruleId.take(8)} status=$status")
             Result.success()
+        } catch (e: CancellationException) {
+            // 取消不是业务失败：必须原样抛出，否则 WorkManager 会把它当成功/重试处理。
+            throw e
         } catch (e: Exception) {
-            AppLogger.e("Worker", "EXCEPTION rule=${ruleId.take(8)}: ${e.message}", e)
+            AppLogger.e("Worker", "EXCEPTION rule=${ruleId.take(8)}", e)
             // WorkManager 级有限重试：DataStore 瞬时写失败等异常不能再直接
             // Result.success() 把槽位丢掉。重试前不写 FAILED 日志，避免和
             // 业务层去重/重试叠加出重复签到；execute 里的 dispatchingSlots
@@ -50,7 +54,7 @@ class DispatchWorker(appContext: Context, params: WorkerParameters) : CoroutineW
             // 让槽位在进程重启后仍可恢复；不再让 WorkManager 继续重投。
             AppLogger.w("Worker", "worker retries exhausted rule=${ruleId.take(8)} -> business retry")
             runCatching { engine.handleException(ruleId, plannedAt, isMakeup, advance, e) }
-                .onFailure { AppLogger.e("Worker", "handleException FAILED: ${it.message}", it) }
+                .onFailure { AppLogger.e("Worker", "handleException FAILED", it) }
             Result.success()
         } finally {
             // Release the wake lock FIRST — markDone does a DataStore write and
@@ -58,7 +62,7 @@ class DispatchWorker(appContext: Context, params: WorkerParameters) : CoroutineW
             wakeLock?.let { if (it.isHeld) it.release() }
             AppLogger.d("Worker", "wakeLock released rule=${ruleId.take(8)}")
             runCatching { engine.markDone(ruleId) }
-                .onFailure { AppLogger.e("Worker", "markDone FAILED: ${it.message}", it) }
+                .onFailure { AppLogger.e("Worker", "markDone FAILED", it) }
         }
     }
 

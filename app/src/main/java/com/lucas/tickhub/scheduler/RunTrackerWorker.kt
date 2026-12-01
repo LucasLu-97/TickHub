@@ -14,6 +14,7 @@ import com.lucas.tickhub.repository.AppRepository
 import com.lucas.tickhub.util.AppLogger
 import com.lucas.tickhub.util.L10n
 import com.lucas.tickhub.util.NotificationHelper
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -295,7 +296,8 @@ class RunTrackerWorker(appContext: Context, params: WorkerParameters) : Coroutin
 
     private fun parseInstant(value: String): Instant? = try {
         if (value.isBlank()) null else Instant.parse(value)
-    } catch (e: Exception) { null }
+    } catch (e: CancellationException) { throw e }
+    catch (e: Exception) { null }
 
     private fun reenqueue(logId: String, ruleId: String, poll: Int, state: TrackerState) {
         val data = state.toDataBuilder()

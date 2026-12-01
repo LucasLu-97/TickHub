@@ -11,6 +11,8 @@ data class DispatchTransition(
     /** Manual triggers: touch only lastFiredAt. Never write a schedule/retry
      *  snapshot taken before an in-flight automatic Worker commits. */
     val preserveState: Boolean = false,
+    /** 401 等授权失效场景：提交后只撤闹钟，不再注册任何重试/普通槽。 */
+    val cancelAlarms: Boolean = false,
     val nextFireAt: Long? = null,
     val effectiveFireAt: Long? = null,
     val lastFiredAt: Long? = null,

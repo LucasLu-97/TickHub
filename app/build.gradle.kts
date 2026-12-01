@@ -44,10 +44,6 @@ android {
         // GitHub OAuth App client ID is public by design (no secret).
         // Inject via -PgithubClientId=... at build time; empty = not configured.
         buildConfigField("String", "GITHUB_CLIENT_ID", "\"$githubClientId\"")
-
-        ndk {
-            abiFilters += listOf("arm64-v8a")
-        }
     }
 
     signingConfigs {

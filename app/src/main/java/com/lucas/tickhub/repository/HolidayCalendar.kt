@@ -5,6 +5,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.lucas.tickhub.data.HolidayYearData
+import com.lucas.tickhub.domain.HolidayRules
 import com.lucas.tickhub.network.ApiResult
 import com.lucas.tickhub.network.GitHubApi
 import kotlinx.coroutines.flow.first
@@ -155,20 +156,11 @@ object HolidayCalendar {
         return RefreshResult(ok = haveCurrent, years = successYears.distinct())
     }
 
-    /** Is this date a statutory working day (includes makeup work weekends)? */
-    fun isLegalWorkday(data: HolidayYearData, date: LocalDate): Boolean {
-        val entry = data.days.firstOrNull { it.date == date.toString() }
-        if (entry != null) return !entry.isOffDay // makeup workday (isOffDay=false) is a workday
-        return date.dayOfWeek.value <= 5
-    }
+    /** 纯规则下沉在 HolidayRules（无 Android 依赖），这里只保留薄转发。 */
+    fun isLegalWorkday(data: HolidayYearData, date: LocalDate): Boolean =
+        HolidayRules.isLegalWorkday(data, date)
 
-    /** Is this date a statutory holiday (day off)? When that year's data has
-     *  not been published yet, fall back to the ordinary calendar: weekends
-     *  are off days. A year with data but no matching entry is NOT a holiday. */
-    fun isLegalHoliday(data: HolidayYearData, date: LocalDate): Boolean {
-        if (data.days.isEmpty()) return date.dayOfWeek.value > 5
-        val entry = data.days.firstOrNull { it.date == date.toString() }
-        return entry?.isOffDay == true
-    }
+    fun isLegalHoliday(data: HolidayYearData, date: LocalDate): Boolean =
+        HolidayRules.isLegalHoliday(data, date)
 
 }

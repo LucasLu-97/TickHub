@@ -5,9 +5,12 @@ import android.app.Application
 import android.widget.Toast
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.work.WorkManager
 import com.lucas.tickhub.network.ApiResult
 import com.lucas.tickhub.network.TokenPoll
+import com.lucas.tickhub.network.terminalPollMessage
 import com.lucas.tickhub.network.tokenPollTerminal
+import com.lucas.tickhub.scheduler.RunTrackerWorker
 import com.lucas.tickhub.util.AppLogger
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
@@ -71,11 +74,7 @@ class AuthViewModel(app: Application) : AndroidViewModel(app) {
                     // 拒绝授权、客户端配置错误等）不再轮询，立即给出可翻译原因。
                     if (tokenPollTerminal(result.errorKey)) {
                         AppLogger.w("Auth", "poll terminal error: ${result.errorKey}")
-                        terminalError(when (result.errorKey?.lowercase()) {
-                            "expired_token", "expired" -> "设备码已过期，请重新发起"
-                            "access_denied" -> "你拒绝了授权"
-                            else -> "GitHub Client ID 未配置，请先在 OAuth App 注册后重新构建"
-                        })
+                        terminalError(terminalPollMessage(result.errorKey))
                         return
                     }
                     consecutiveNetworkErrors++
@@ -89,29 +88,29 @@ class AuthViewModel(app: Application) : AndroidViewModel(app) {
                     when (val poll = result.data) {
                         is TokenPoll.Success -> {
                             AppLogger.i("Auth", "token obtained, fetching user")
-                            val persisted = c.tokenStore.saveToken(poll.token)
+                            // 先用新 token 确认账号，确认成功才落盘；/user 失败时绝不写入
+                            // 一个无法确认归属的 token，否则重启后会带着坏 token 静默失败。
                             val userResult = c.api.getCurrentUser(poll.token)
-                            // M7: don't overwrite the stored username with a placeholder
-                            // when /user fails (transient network/rate-limit).
-                            val loginName = if (userResult is ApiResult.Success) {
-                                val name = userResult.data.login
-                                // 401 隐式登出只清了 token，仓库/规则/日志仍留在磁盘上。
-                                // 换账号登录时必须先清掉旧账号数据，否则会继承旧账号的
-                                // 仓库与规则；同账号重连（用户名相同）则不清，保留数据。
-                                val oldUser = c.repository.loggedInUserOnce()
-                                if (!oldUser.isNullOrBlank() && oldUser != name) {
-                                    AppLogger.i("Auth", "account switched, clearing old user data")
-                                    c.repository.clearAllUserData()
-                                }
-                                c.repository.saveUser(name, userResult.data.avatarUrl)
-                                name
-                            } else {
-                                val placeholder = com.lucas.tickhub.util.L10n.tNow("GitHub 用户")
-                                // Seed a display name only if none was ever stored;
-                                // never overwrite a real name with the placeholder.
-                                c.repository.saveUserIfMissing(placeholder)
-                                placeholder
+                            if (userResult !is ApiResult.Success) {
+                                AppLogger.w("Auth", "getCurrentUser failed, token not persisted")
+                                terminalError("无法确认账号，请重试")
+                                return
                             }
+                            val loginName = userResult.data.login
+                            // 401 隐式登出只清了 token，仓库/规则/日志仍留在磁盘上。
+                            // 换账号登录时必须先清掉旧账号数据，否则会继承旧账号的
+                            // 仓库与规则；同账号重连（用户名相同）则不清，保留数据。
+                            val oldUser = c.repository.loggedInUserOnce()
+                            if (!oldUser.isNullOrBlank() && oldUser != loginName) {
+                                AppLogger.i("Auth", "account switched, cancelling old schedules and clearing data")
+                                // 清数据前先取消旧账号的闹钟与 Work，避免失效窗口内继续触发。
+                                c.repository.getRulesOnce().forEach { c.alarmScheduler.cancel(it.id) }
+                                RunTrackerWorker.cancelAll(getApplication())
+                                WorkManager.getInstance(getApplication()).cancelAllWorkByTag("tickhub_dispatch_all")
+                                c.repository.clearAllUserData()
+                            }
+                            val persisted = c.tokenStore.saveToken(poll.token)
+                            c.repository.saveUser(loginName, userResult.data.avatarUrl)
                             AppLogger.i("Auth", "LOGIN OK persisted=$persisted")
                             // If Keystore is unavailable the token is process-only —
                             // make that visible so the user isn't confused by

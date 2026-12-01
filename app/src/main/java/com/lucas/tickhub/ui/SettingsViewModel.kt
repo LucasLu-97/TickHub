@@ -73,8 +73,10 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
     fun onAppReady() {
         val now = SystemClock.elapsedRealtime()
         if (now - lastAppReadyAt < APP_READY_THROTTLE_MS) return
-        lastAppReadyAt = now
+        // CAS 成功才推进窗口：在途调用（空转）不能延长冷却，否则快速 resume
+        // 会把下一次真正需要维护的入口也一起吞掉。
         if (!appReadyInFlight.compareAndSet(false, true)) return
+        lastAppReadyAt = now
         viewModelScope.launch {
             try {
                 maintenance.onAppReady()

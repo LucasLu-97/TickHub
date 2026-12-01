@@ -9,10 +9,19 @@ import com.lucas.tickhub.data.TriggerStatus
 import com.lucas.tickhub.network.ApiResult
 import com.lucas.tickhub.scheduler.RunTrackerWorker
 import com.lucas.tickhub.util.AppLogger
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
+
+/** 仓库页错误文案 key 的纯函数：scan/refresh 共用，保证同类错误提示一致。 */
+fun repoErrorKey(error: ApiResult.Error): String? = when {
+    error.isRateLimited -> "GitHub 访问频率受限，请稍后再试"
+    error.isPermissionDenied -> "GitHub 访问被拒绝，请检查 Token 或仓库权限"
+    error.isServerError -> "GitHub 服务暂时不可用，请稍后再试"
+    else -> error.errorKey
+}
 
 /** Repo scanning, managed-workflow selection, manual trigger and repo ordering. */
 class RepoViewModel(app: Application) : AndroidViewModel(app) {
@@ -54,10 +63,7 @@ class RepoViewModel(app: Application) : AndroidViewModel(app) {
                     if (result.isUnauthorized) {
                         c.invalidateSession(SessionReason.TOKEN_REVOKED)
                     } else {
-                        val key = if (result.isRateLimited) "GitHub 访问频率受限，请稍后再试"
-                            else if (result.isPermissionDenied) "GitHub 访问被拒绝，请检查 Token 或仓库权限"
-                            else if (result.isServerError) "GitHub 服务暂时不可用，请稍后再试"
-                            else result.errorKey
+                        val key = repoErrorKey(result)
                         c.authState.setRepo(RepoUiState(
                             errorKey = key,
                             errorArgs = if (key == result.errorKey) result.errorArgs else emptyList(),
@@ -86,6 +92,11 @@ class RepoViewModel(app: Application) : AndroidViewModel(app) {
                     c.authState.setRepo(state)
                 }
             }
+            } catch (e: CancellationException) {
+                throw e // ViewModel 销毁/新扫描取消：不能把取消误写成扫描失败
+            } catch (e: Exception) {
+                AppLogger.e("Repo", "scan repos failed")
+                c.authState.setRepo(RepoUiState(error = "扫描失败：${e.message}"))
             } finally {
                 // 异常路径也必须复位 scanning，否则按钮永久停在“扫描中”。
                 c.authState.updateRepo { it.copy(scanning = false) }
@@ -120,10 +131,7 @@ class RepoViewModel(app: Application) : AndroidViewModel(app) {
                     if (result.isUnauthorized) {
                         c.invalidateSession(SessionReason.TOKEN_REVOKED) // re-authorize; rules are preserved
                     } else {
-                        val key = if (result.isRateLimited) "GitHub 访问频率受限，请稍后再试"
-                            else if (result.isPermissionDenied) "GitHub 访问被拒绝，请检查 Token 或仓库权限"
-                            else if (result.isServerError) "GitHub 服务暂时不可用，请稍后再试"
-                            else result.errorKey
+                        val key = repoErrorKey(result)
                         c.authState.updateRepo {
                             it.copy(
                                 errorKey = key,
@@ -133,8 +141,10 @@ class RepoViewModel(app: Application) : AndroidViewModel(app) {
                         }
                     }
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                AppLogger.e("Repo", "refresh profile failed: ${e.message}")
+                AppLogger.e("Repo", "refresh profile failed")
                 c.authState.updateRepo {
                     it.copy(
                         message = null, messageKey = null, messageArgs = emptyList(),
@@ -203,9 +213,26 @@ class RepoViewModel(app: Application) : AndroidViewModel(app) {
         if (!busy.compareAndSet(false, true)) return
         viewModelScope.launch {
             try {
-            val token = c.tokenStore.getToken() ?: return@launch
+            val token = c.tokenStore.getToken()
+            if (token == null) {
+                c.authState.updateRepo {
+                    it.copy(
+                        message = null, messageKey = null, messageArgs = emptyList(),
+                        errorKey = "未登录", errorArgs = emptyList(), error = null
+                    )
+                }
+                return@launch
+            }
             val parts = repoFullName.split("/")
-            if (parts.size != 2) return@launch
+            if (parts.size != 2) {
+                c.authState.updateRepo {
+                    it.copy(
+                        message = null, messageKey = null, messageArgs = emptyList(),
+                        errorKey = "仓库名无效：{0}", errorArgs = listOf(repoFullName), error = null
+                    )
+                }
+                return@launch
+            }
             val ref = c.repository.getSnapshotOnce().repos.firstOrNull { it.fullName == repoFullName }?.defaultBranch?.takeIf { it.isNotBlank() } ?: "main"
             when (val result = c.api.dispatchWorkflow(token, parts[0], parts[1], workflowId, ref)) {
                 is ApiResult.Success -> {

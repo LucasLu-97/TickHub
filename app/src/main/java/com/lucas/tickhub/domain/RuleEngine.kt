@@ -30,6 +30,14 @@ object RuleEngine {
     }
 
     /**
+     * 自动槽（含 makeup / retry）的假日归属锚点：永远是 base plannedAt。
+     * 漂移后的 effectiveFireAt 只决定唤醒时刻；深夜槽跨零点时若用它校验，
+     * 已排定的假日槽会被误判成次日普通日而跳过签到。
+     */
+    @Suppress("UNUSED_PARAMETER")
+    fun holidayValidationAt(plannedAt: Long, effectiveFireAt: Long?): Long = plannedAt
+
+    /**
      * A holiday rule whose scan found no next fire means the coming year's
      * calendar is not loaded yet. It must NOT be treated as COMPLETED — keep
      * the rule ENABLED and probe again later, otherwise it dies permanently
@@ -40,15 +48,16 @@ object RuleEngine {
 
     /**
      * Whether a rule should be recomputed after holiday data arrives. Only
-     * ENABLED holiday rules with no in-flight retry qualify — rescheduling a
-     * rule with a pending retry would clobber the retry alarm (same PendingIntent
-     * identity) and lose the failed-workflow retry.
+     * ENABLED holiday rules with NO retry at all qualify — rescheduling a rule
+     * with a pending retry would clobber the retry alarm (same PendingIntent
+     * identity) and lose the failed-workflow retry. An overdue retry is left to
+     * catchUpMissed, which dispatches the original slot with its failed subset.
      */
     fun shouldResyncHolidayRule(
-        type: RuleType, enabled: Boolean, retryAt: Long?, nowMillis: Long
+        type: RuleType, enabled: Boolean, retryAt: Long?
     ): Boolean {
         if (!enabled || (type != RuleType.LEGAL_HOLIDAY && type != RuleType.LEGAL_WORKDAY)) return false
-        return retryAt == null || retryAt <= nowMillis
+        return retryAt == null
     }
 
     /**

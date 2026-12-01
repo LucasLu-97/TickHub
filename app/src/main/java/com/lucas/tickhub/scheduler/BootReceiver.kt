@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import com.lucas.tickhub.data.RuleStatus
 import com.lucas.tickhub.util.AppLogger
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -42,8 +43,10 @@ class BootReceiver : BroadcastReceiver() {
                 // for the user to open the app (core promise of scheduled check-ins).
                 val madeUp = engine.catchUpMissed()
                 AppLogger.i("Boot", "catchUp after reboot: $madeUp makeup dispatched")
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                AppLogger.e("Boot", "re-schedule failed: ${e.message}", e)
+                AppLogger.e("Boot", "re-schedule failed", e)
             } finally {
                 pending.finish()
             }

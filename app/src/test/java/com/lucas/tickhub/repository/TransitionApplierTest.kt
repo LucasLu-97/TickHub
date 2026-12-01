@@ -3,6 +3,7 @@ package com.lucas.tickhub.repository
 import com.lucas.tickhub.data.Rule
 import com.lucas.tickhub.data.RuleStatus
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Test
 
@@ -102,6 +103,24 @@ class TransitionApplierTest {
         assertEquals(800L, out.retryPlannedAt)
         assertEquals(listOf(11L), out.retryFailedWfIds)
         assertEquals(1234L, out.lastFiredAt)
+    }
+
+    @Test
+    fun `cancelAlarms is scheduling-only and never rewrites rule state`() {
+        val out = TransitionApplier.apply(
+            rule(),
+            DispatchTransition(
+                cancelAlarms = true, nextFireAt = 2000L, retryAt = 6000L,
+                retryPlannedAt = 5555L, retryFailedWfIds = listOf(33L)
+            ),
+            now = 5000L
+        )
+        // 与不带 cancelAlarms 的普通 patch 状态一致；撤闹钟由 DispatchEngine 处理。
+        assertEquals(2000L, out.nextFireAt)
+        assertEquals(6000L, out.retryAt)
+        assertEquals(5555L, out.retryPlannedAt)
+        assertEquals(listOf(33L), out.retryFailedWfIds)
+        assertFalse(DispatchTransition().cancelAlarms)
     }
 
     @Test

@@ -80,6 +80,20 @@ fun tokenPollTerminal(error: String?): Boolean = when (error?.trim()?.lowercase(
     else -> false
 }
 
+/**
+ * 设备码轮询终态错误码 ->  user-facing 中文文案的纯函数（JVM 可单测）。
+ * 与 [tokenPollTerminal] 的终态集合保持一致：同一机器码只对应一条提示，
+ * 未知码统一走可重试的兜底文案，避免把配置错误误报成授权被拒。
+ */
+fun terminalPollMessage(error: String?): String = when (error?.trim()?.lowercase()) {
+    "expired_token", "expired" -> "设备码已过期，请重新发起"
+    "access_denied" -> "你拒绝了授权"
+    "device_flow_disabled" -> "GitHub 未启用设备码登录，请检查 OAuth App 配置"
+    "invalid_client" -> "GitHub Client ID 未配置或无效，请检查 OAuth App 配置"
+    "unsupported_grant_type", "incorrect_client_credentials" -> "GitHub 授权配置错误，请检查 Client ID 与 Secret"
+    else -> "授权失败，请重试"
+}
+
 class GitHubApi {
 
     companion object {

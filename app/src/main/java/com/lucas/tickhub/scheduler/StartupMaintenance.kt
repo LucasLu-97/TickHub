@@ -66,10 +66,10 @@ class StartupMaintenance(app: Application) {
      */
     suspend fun resyncHolidayRules() {
         val now = LocalDateTime.now()
-        val nowMillis = System.currentTimeMillis()
         val holidayRules = c.repository.getRulesOnce().filter {
+            // 逾期 retry 交给 catchUpMissed 补跑；此处只重算完全没有 retry 的规则。
             RuleEngine.shouldResyncHolidayRule(
-                it.type, it.status == RuleStatus.ENABLED, it.retryAt, nowMillis
+                it.type, it.status == RuleStatus.ENABLED, it.retryAt
             )
         }
         if (holidayRules.isEmpty()) return
