@@ -21,14 +21,14 @@
 # Generated serializers (incl. descriptor classes) and companion serializer
 # factories for our own data models. No whole-package data keep: UI/domain/
 # repository remain shrinkable.
--keep,includedescriptorclasses class com.lucas.tickhub.data.**$$serializer { *; }
--keepclassmembers class com.lucas.tickhub.data.** {
+-keep,includedescriptorclasses class com.luxxcas.tickhub.data.**$$serializer { *; }
+-keepclassmembers class com.luxxcas.tickhub.data.** {
     *** Companion;
     kotlinx.serialization.KSerializer serializer(...);
 }
 # 必须保留所有数据模型成员：Kotlin serialization 在首次真正写入/读取 JSON
 # 时才用到部分字段，shrink 在编译期看不出来。
--keep class com.lucas.tickhub.data.** { *; }
+-keep class com.luxxcas.tickhub.data.** { *; }
 
 # Enums referenced by name from serialized state.
 -keepclassmembers enum * {
@@ -59,8 +59,8 @@
 
 # ---- Android components instantiated by framework by name ----
 -keep class * extends android.app.BroadcastReceiver { *; }
--keep class com.lucas.tickhub.TickHubApp { *; }
--keep class com.lucas.tickhub.ui.MainActivity { *; }
+-keep class com.luxxcas.tickhub.TickHubApp { *; }
+-keep class com.luxxcas.tickhub.ui.MainActivity { *; }
 
 # ---- Compose / networking ----
 -keep class androidx.compose.ui.platform.ComposeView { *; }

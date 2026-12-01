@@ -23,11 +23,11 @@ val githubClientId = (project.findProperty("githubClientId") as? String)
     ?: defaultGithubClientId
 
 android {
-    namespace = "com.lucas.tickhub"
+    namespace = "com.luxxcas.tickhub"
     compileSdk = libs.versions.compileSdk.get().toInt()
 
     defaultConfig {
-        applicationId = "com.lucas.tickhub"
+        applicationId = "com.luxxcas.tickhub"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
         // versionCode/versionName are injected by CI, with local fallback.

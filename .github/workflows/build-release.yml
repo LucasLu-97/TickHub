@@ -129,7 +129,7 @@ jobs:
           # classes is missing. Exact full-line checks avoid matching comments.
           # Exact full-line match only. A prefix fallback used to let a broken
           # serializer rule pass CI and ship a launch-crashing release.
-          tr -d '\r' < app/proguard-rules.pro | grep -Fxq -- '-keep,includedescriptorclasses class com.lucas.tickhub.data.**$$serializer { *; }' \
+          tr -d '\r' < app/proguard-rules.pro | grep -Fxq -- '-keep,includedescriptorclasses class com.luxxcas.tickhub.data.**$$serializer { *; }' \
             || { echo "MISSING keep rule: serializer descriptor"; exit 1; }
           for rule in \
             '-keep class androidx.work.impl.WorkDatabase_Impl { *; }' \
@@ -144,7 +144,7 @@ jobs:
           # 四条整包 keep 正向校验：缺任意一条都会让首次扫描写入后反序列化失败，
           # 表现为扫描后闪退、此后一进仓库页就闪退（1.0.5 回归）。
           for rule in \
-            '-keep class com.lucas.tickhub.data.** { *; }' \
+            '-keep class com.luxxcas.tickhub.data.** { *; }' \
             '-keep class androidx.datastore.** { *; }' \
             '-keep class androidx.work.impl.** { *; }' \
             '-keep class androidx.room.** { *; }'; do
@@ -207,13 +207,13 @@ jobs:
           PACKAGE_LINE=$(printf '%s\n' "$BADGING" | grep -m1 '^package: ' || true)
           [ -n "$PACKAGE_LINE" ] || { echo "aapt2 badging has no package line"; exit 1; }
           printf '%s\n' "$PACKAGE_LINE"
-          printf '%s\n' "$PACKAGE_LINE" | grep -Fq "name='com.lucas.tickhub'" || {
+          printf '%s\n' "$PACKAGE_LINE" | grep -Fq "name='com.luxxcas.tickhub'" || {
             echo "Package mismatch: $PACKAGE_LINE"; exit 1; }
           printf '%s\n' "$PACKAGE_LINE" | grep -Fq "versionCode='$VERSION_CODE'" || {
             echo "versionCode mismatch: expected $VERSION_CODE"; exit 1; }
           printf '%s\n' "$PACKAGE_LINE" | grep -Fq "versionName='$VERSION_NAME'" || {
             echo "versionName mismatch: expected $VERSION_NAME"; exit 1; }
-          echo "APK metadata verified: com.lucas.tickhub ${VERSION_NAME} (${VERSION_CODE})"
+          echo "APK metadata verified: com.luxxcas.tickhub ${VERSION_NAME} (${VERSION_CODE})"
 
       - name: Verify APK signature (release key for tags, debug key for dev)
         env:
