@@ -241,15 +241,16 @@ fun SettingsScreen(vm: SettingsViewModel, onOpenLogs: (() -> Unit)? = null) {
             Spacer(Modifier.height(16.dp))
 
             // 开关与日志入口合并：点左侧文字区进入日志页，右侧开关独立切换。
+            val openLogsLabel = t("打开调试日志")
             Card(modifier = Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(
                             modifier = Modifier.weight(1f).clickable(
                                 role = androidx.compose.ui.semantics.Role.Button,
-                                onClickLabel = t("打开调试日志")
+                                onClickLabel = openLogsLabel
                             ) { com.lucas.tickhub.util.Haptics.tick(context); onOpenLogs?.invoke() }
-                                .semantics { contentDescription = t("打开调试日志") }
+                                .semantics { contentDescription = openLogsLabel }
                         ) {
                             Text(t("调试日志"), style = MaterialTheme.typography.titleMedium)
                             Spacer(Modifier.height(4.dp))
