@@ -48,7 +48,7 @@ on:
 
 到 [Releases](https://github.com/luxxcas/TickHub/releases) 下载最新版本，需要 Android 8.0 以上。各版本改动见 [CHANGELOG.md](CHANGELOG.md)。
 
-> 从 1.0.9 起包名改为 `com.luxxcas.tickhub`。若你装过 1.0.8 或更早版本，需先卸载旧版再安装；1.0.9 之后可正常覆盖升级。
+> 从 1.0.9 起包名改为 `com.luxxcas.tickhub`，1.0.10 起改用新的正式签名证书。如果你装过 1.0.9 或更早版本，需先卸载再安装 1.0.10（包名与签名都已变，无法直接覆盖）；从 1.0.10 起可正常覆盖升级。
 
 ### 3. 登录 GitHub
 
@@ -101,7 +101,7 @@ OAuth Client ID 使用的是 GitHub 官方公开值，不是密钥，可以直�
 打 tag 后推送，GitHub Actions 会自动跑单测、校验 R8 keep 规则、签名并发布 APK。签名密钥放在仓库 Secrets 里。
 
 ```bash
-git tag v1.0.9 && git push origin v1.0.9
+git tag v1.0.10 && git push origin v1.0.10
 ```
 
 也可以在 Actions 页手动触发，产出测试用的 artifact。手动触发走 dev 构建路径：release variant 使用 debug 签名（不碰正式密钥），版本号带 `-dev` 标记且 versionCode 很低，产物名也含 `dev`；仅供调试。由于签名与正式版不同，安装前请先卸载当前版本（无法直接覆盖安装）。
@@ -123,7 +123,7 @@ export KEYSTORE_PASSWORD='<keystore 密码>'
 export KEY_PASSWORD='<私钥密码>'
 export KEY_ALIAS='<私钥别名>'
 ./gradlew assembleRelease \
-  -PversionName=1.0.9 -PversionCode=1001000 \
+  -PversionName=1.0.10 -PversionCode=1001100 \
   -PgithubClientId=<你的 GitHub OAuth Client ID>
 ```
 
@@ -131,7 +131,7 @@ export KEY_ALIAS='<私钥别名>'
 
 ```bash
 ./gradlew assembleRelease -PtickhubDevBuild=true \
-  -PversionName=1.0.9-dev-local -PversionCode=1 \
+  -PversionName=1.0.10-dev-local -PversionCode=1 \
   -PgithubClientId=<你的 GitHub OAuth Client ID>
 ```
 

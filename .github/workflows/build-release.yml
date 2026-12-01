@@ -244,7 +244,7 @@ jobs:
             printf '%s\n' "$CERTS" | grep -Eq "Signer( #1|:) certificate DN" || { echo "No signer certificate"; exit 1; }
             # 精确比对发布证书指纹，防止用其它私钥签名的产物被当作正式版发布。
             # 新旧 apksigner 都包含 "certificate SHA-256 digest:" 子串；hash 只进 CI 日志。
-            EXPECTED_SHA256="0949cc1099c2cccc656513fa4e50ecbee715cc35fbd698c404ef2cab9f813b40"
+            EXPECTED_SHA256="62bc0c7575c82c77150ed3da59377682a13069530fa05132e812ac6a5063b995"
             printf '%s\n' "$CERTS" | grep -Fqi "certificate SHA-256 digest: ${EXPECTED_SHA256}" || {
               echo "Release signer SHA-256 mismatch (expected ${EXPECTED_SHA256})"; exit 1
             }

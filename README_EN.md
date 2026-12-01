@@ -48,7 +48,7 @@ Check all workflow files in this GitHub repository, disable on.schedule (includi
 
 Download the latest build from [Releases](https://github.com/luxxcas/TickHub/releases). Android 8.0 or newer is required. See [CHANGELOG.md](CHANGELOG.md) for version history.
 
-> From 1.0.9 the package name is `com.luxxcas.tickhub`. If you have 1.0.8 or older installed, uninstall it first; from 1.0.9 onward, normal in-place upgrades work again.
+> From 1.0.9 the package name is `com.luxxcas.tickhub`, and from 1.0.10 a new release signing key is used. If you have 1.0.9 or older installed, uninstall it before installing 1.0.10 (both package name and signature changed, so an in-place upgrade is not possible); from 1.0.10 onward, normal in-place upgrades work again.
 
 ### 3. Sign in with GitHub
 
@@ -101,7 +101,7 @@ The OAuth client ID is GitHub's public value, not a secret.
 Push a tag and GitHub Actions will run the tests, check the R8 keep rules, sign the build, and publish the APK. The signing key lives in repository Secrets.
 
 ```bash
-git tag v1.0.9 && git push origin v1.0.9
+git tag v1.0.10 && git push origin v1.0.10
 ```
 
 You can also trigger the workflow manually for a test artifact. Manual runs take the dev path: the release variant is signed with the debug key (the production key is never used), the version carries a `-dev` marker and a very low versionCode, and the artifact name contains `dev` too — for debugging only. Its signature differs from the stable build, so uninstall the current version before installing it (it cannot overwrite a stable install).
@@ -123,7 +123,7 @@ export KEYSTORE_PASSWORD='<keystore password>'
 export KEY_PASSWORD='<private key password>'
 export KEY_ALIAS='<private key alias>'
 ./gradlew assembleRelease \
-  -PversionName=1.0.9 -PversionCode=1001000 \
+  -PversionName=1.0.10 -PversionCode=1001100 \
   -PgithubClientId=<your GitHub OAuth Client ID>
 ```
 
@@ -131,7 +131,7 @@ For local debugging, add `-PtickhubDevBuild=true`: the release variant switches 
 
 ```bash
 ./gradlew assembleRelease -PtickhubDevBuild=true \
-  -PversionName=1.0.9-dev-local -PversionCode=1 \
+  -PversionName=1.0.10-dev-local -PversionCode=1 \
   -PgithubClientId=<your GitHub OAuth Client ID>
 ```
 
