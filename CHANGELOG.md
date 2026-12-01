@@ -1,5 +1,12 @@
 # 更新日志
 
+## [1.0.7] - 2026-12-01
+
+### 修复
+
+- 扫描后闪退（真正根因）：`AppRepository.decodeFlow` 在 JSON 解码失败的 catch 里先 `dataStore.edit` 挂起再 `emit`，订阅者取消后触发 Flow exception transparency 崩溃。改为纯 `map`，catch 只返回空值，不再挂起或二次发射。
+- 保留 1.0.6 的 R8 安全 keep、WAKE_LOCK 显式声明和无阻塞冷启动。
+
 ## [1.0.6] - 2026-11-30
 
 ### 修复

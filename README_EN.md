@@ -99,7 +99,7 @@ The OAuth client ID is GitHub's public value, not a secret.
 Push a tag and GitHub Actions will run the tests, check the R8 keep rules, sign the build, and publish the APK. The signing key lives in repository Secrets.
 
 ```bash
-git tag v1.0.6 && git push origin v1.0.6
+git tag v1.0.7 && git push origin v1.0.7
 ```
 
 You can also trigger the workflow manually for a test artifact. Manual runs take the dev path: the release variant is signed with the debug key (the production key is never used), the version carries a `-dev` marker and a very low versionCode, and the artifact name contains `dev` too — for debugging only. Its signature differs from the stable build, so uninstall the current version before installing it (it cannot overwrite a stable install).
@@ -121,7 +121,7 @@ export KEYSTORE_PASSWORD='<keystore password>'
 export KEY_PASSWORD='<private key password>'
 export KEY_ALIAS='<private key alias>'
 ./gradlew assembleRelease \
-  -PversionName=1.0.6 -PversionCode=1000700 \
+  -PversionName=1.0.7 -PversionCode=1000800 \
   -PgithubClientId=<your GitHub OAuth Client ID>
 ```
 
@@ -129,7 +129,7 @@ For local debugging, add `-PtickhubDevBuild=true`: the release variant switches 
 
 ```bash
 ./gradlew assembleRelease -PtickhubDevBuild=true \
-  -PversionName=1.0.6-dev-local -PversionCode=1 \
+  -PversionName=1.0.7-dev-local -PversionCode=1 \
   -PgithubClientId=<your GitHub OAuth Client ID>
 ```
 

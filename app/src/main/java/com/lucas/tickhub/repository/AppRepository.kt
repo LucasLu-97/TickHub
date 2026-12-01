@@ -75,8 +75,10 @@ class AppRepository(private val context: Context, private val api: GitHubApi) {
     private val debugLogKey = androidx.datastore.preferences.core.booleanPreferencesKey("debug_log_enabled")
 
     /**
-     * 公开 Flow 的 JSON 损坏也走 preserveCorrupt：先在事务里备份原始字符串，
-     * 再降级为空值。日志不打印异常 message（可能夹带原始 JSON/用户名）。
+     * JSON 损坏时降级为空值。这里必须是纯 map：不能在 catch 里 suspend 做
+     * dataStore.edit，否则订阅者取消后再次 emit 会触发 Flow exception transparency
+     * 崩溃（1.0.5/1.0.6 扫描后闪退的根因）。备份仍由 edit 路径里的
+     * preserveCorrupt 完成，不在这里二次发射。
      */
     private fun <T> decodeFlow(
         key: Preferences.Key<String>,
@@ -84,19 +86,16 @@ class AppRepository(private val context: Context, private val api: GitHubApi) {
         fallback: T,
         label: String,
         decoder: (String) -> T
-    ): Flow<T> = flow {
-        context.dataStore.data.collect { prefs ->
-            val raw = prefs[key]
-            if (raw.isNullOrBlank()) {
-                emit(fallback)
-                return@collect
-            }
+    ): Flow<T> = context.dataStore.data.map { prefs ->
+        val raw = prefs[key]
+        if (raw.isNullOrBlank()) {
+            fallback
+        } else {
             try {
-                emit(decoder(raw))
+                decoder(raw)
             } catch (e: Exception) {
-                context.dataStore.edit { p -> preserveCorrupt(p, backupKey, raw) }
-                com.lucas.tickhub.util.AppLogger.e("DataIntegrity", "$label JSON 损坏，已备份并降级")
-                emit(fallback)
+                com.lucas.tickhub.util.AppLogger.e("DataIntegrity", "$label JSON 损坏，已降级")
+                fallback
             }
         }
     }
