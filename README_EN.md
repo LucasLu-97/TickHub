@@ -48,7 +48,7 @@ Check all workflow files in this GitHub repository, disable on.schedule (includi
 
 Download the latest build from [Releases](https://github.com/luxxcas/TickHub/releases). Android 8.0 or newer is required. See [CHANGELOG.md](CHANGELOG.md) for version history.
 
-> From 1.0.9 the package name is `com.luxxcas.tickhub`, and from 1.0.10 a new release signing key is used. If you have 1.0.9 or older installed, uninstall it before installing 1.0.10 (both package name and signature changed, so an in-place upgrade is not possible); from 1.0.10 onward, normal in-place upgrades work again.
+> From 1.0.9 the package name is `com.luxxcas.tickhub`; the current 1.0.11 was signed with a newly generated release key. If you have 1.0.10 or an older 1.0.11 installed, uninstall it before installing this 1.0.11 (the signature changed, so an in-place upgrade is not possible; uninstalling clears local rules and sign-in state). From this new 1.0.11 onward, normal in-place upgrades work again.
 
 ### 3. Sign in with GitHub
 
