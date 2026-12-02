@@ -135,6 +135,9 @@ class GitHubApi {
                 })
                 .build()
         }
+
+        /** Shared client for non-API downloads such as avatars. */
+        fun sharedAvatarClient(): OkHttpClient = SHARED_CLIENT
     }
 
     private val json = Json {
@@ -143,9 +146,6 @@ class GitHubApi {
     }
 
     private val client: OkHttpClient get() = SHARED_CLIENT
-
-    /** Exposed for AvatarImage so avatars reuse the same connections. */
-    fun sharedClient(): OkHttpClient = SHARED_CLIENT
 
     private val clientId: String get() = BuildConfig.GITHUB_CLIENT_ID
     private val apiBase = "https://api.github.com"

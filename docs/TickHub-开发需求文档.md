@@ -1,9 +1,9 @@
-# TickHub 1.0.10 设计文档
+# TickHub 1.0.11 设计文档
 
 | 项目 | 内容 |
 | --- | --- |
 | 项目 | TickHub，Android 端 GitHub Actions 定时任务调度中心 |
-| 版本 | 1.0.10 |
+| 版本 | 1.0.11 |
 | 仓库 | <https://github.com/luxxcas/TickHub> |
 | 包名 | `com.luxxcas.tickhub` |
 | 运行环境 | Android 8.0 / API 26 及以上 |
@@ -293,8 +293,8 @@ AppUseCases              DispatchEngine / AlarmScheduler
 
 版本约定：
 
-- 对外版本：`1.0.10`
-- `versionCode`：`1001100`
+- 对外版本：`1.0.11`
+- `versionCode`：`1001200`
 - Android namespace 与 applicationId 均为 `com.luxxcas.tickhub`
 
 CI 工作流 `.github/workflows/build-release.yml`：
@@ -311,7 +311,7 @@ CI 工作流 `.github/workflows/build-release.yml`：
 发布正式版：
 
 ```bash
-git tag v1.0.10 && git push origin v1.0.10
+git tag v1.0.11 && git push origin v1.0.11
 ```
 
 手动触发 Actions 走 dev 构建路径：release variant 使用 debug 签名，不接触正式密钥；版本号带 `-dev`、versionCode 很低，产物名也含 `dev`。仅供调试，签名与正式版不同，安装前请先卸载当前版本（无法直接覆盖安装）。
@@ -320,7 +320,7 @@ git tag v1.0.10 && git push origin v1.0.10
 
 ```bash
 ./gradlew assembleRelease \
-  -PversionName=1.0.10 -PversionCode=1001100 \
+  -PversionName=1.0.11 -PversionCode=1001200 \
   -PgithubClientId=<你的 GitHub OAuth Client ID>
 ```
 

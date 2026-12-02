@@ -12,11 +12,13 @@ import com.luxxcas.tickhub.network.terminalPollMessage
 import com.luxxcas.tickhub.network.tokenPollTerminal
 import com.luxxcas.tickhub.scheduler.RunTrackerWorker
 import com.luxxcas.tickhub.util.AppLogger
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** GitHub OAuth device-flow login and logout. All state lives in AppGraph. */
 class AuthViewModel(app: Application) : AndroidViewModel(app) {
@@ -39,7 +41,7 @@ class AuthViewModel(app: Application) : AndroidViewModel(app) {
         pollJob = viewModelScope.launch {
             when (val result = c.api.requestDeviceCode()) {
                 is ApiResult.Error -> {
-                    AppLogger.e("Auth", "device code request failed: ${result.message}")
+                    AppLogger.e("Auth", "device code request failed: ${result.errorKey ?: "unknown"}")
                     c.authState.setLogin(LoginUiState(
                         errorKey = result.errorKey,
                         errorArgs = result.errorArgs,
@@ -78,7 +80,7 @@ class AuthViewModel(app: Application) : AndroidViewModel(app) {
                         return
                     }
                     consecutiveNetworkErrors++
-                    AppLogger.w("Auth", "poll error (transient #$consecutiveNetworkErrors): ${result.message}")
+                    AppLogger.w("Auth", "poll error (transient #$consecutiveNetworkErrors): key=${result.errorKey ?: "network"}")
                     c.authState.updateLogin { it.copy(
                         status = "正在等待授权完成，登录会自动继续，请稍候…",
                         error = null
@@ -108,6 +110,7 @@ class AuthViewModel(app: Application) : AndroidViewModel(app) {
                                 RunTrackerWorker.cancelAll(getApplication())
                                 WorkManager.getInstance(getApplication()).cancelAllWorkByTag("tickhub_dispatch_all")
                                 c.repository.clearAllUserData()
+                                withContext(Dispatchers.IO) { AvatarCache.clear(getApplication()) }
                             }
                             val persisted = c.tokenStore.saveToken(poll.token)
                             c.repository.saveUser(loginName, userResult.data.avatarUrl)

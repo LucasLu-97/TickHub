@@ -270,7 +270,7 @@ class RepoViewModel(app: Application) : AndroidViewModel(app) {
                         // with a dead token until the next scan/refresh.
                         c.invalidateSession(SessionReason.TOKEN_REVOKED)
                     }
-                    AppLogger.e("Manual", "trigger FAILED wf=$workflowName: ${result.message}")
+                    AppLogger.e("Manual", "trigger FAILED wf=$workflowName key=${result.errorKey ?: "unknown"}")
                     // User-visible feedback + persisted failure record (was silent).
                     c.repository.addLog(
                         TriggerLog(

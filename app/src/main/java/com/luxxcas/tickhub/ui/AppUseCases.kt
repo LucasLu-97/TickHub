@@ -50,9 +50,9 @@ class AppUseCases(
                 AppLogger.w("Auth", "session invalidated: token revoked")
             } else {
                 repository.clearAllUserData()
-                // Drop the previous account's cached avatar from disk too, so a
-                // later login cannot briefly show the old picture.
-                AvatarCache.clearDisk(app)
+                // Drop the previous account's avatar from memory and disk too,
+                // so a later login cannot briefly show the old picture.
+                AvatarCache.clear(app)
                 AppLogger.clear() // logs may contain username / private repo names
             }
         }

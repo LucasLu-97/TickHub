@@ -273,7 +273,7 @@ class DispatchEngine(
                             is ApiResult.Error -> {
                                 lastError = result.message
                                 lastCode = result.code
-                                AppLogger.w("Engine", "dispatch wfId=$wfId attempt ${attempt + 1} FAILED http=${result.code} err=${result.message}")
+                                AppLogger.w("Engine", "dispatch wfId=$wfId attempt ${attempt + 1} FAILED http=${result.code} errKey=${result.errorKey ?: "unknown"}")
                                 // Don't waste 1+4+16s retrying non-transient 4xx
                                 // (401 token revoked, 422 bad params, 404 missing).
                                 val code = result.code

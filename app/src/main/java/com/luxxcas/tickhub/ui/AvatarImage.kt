@@ -33,52 +33,86 @@ import java.security.MessageDigest
 
 /** 顶层共享 client：与 GitHubApi 复用连接池/TLS，避免每次下载新建实例。 */
 private val AVATAR_HTTP_CLIENT: OkHttpClient by lazy {
-    com.luxxcas.tickhub.network.GitHubApi().sharedClient()
+    com.luxxcas.tickhub.network.GitHubApi.sharedAvatarClient()
 }
 
-/** Two-tier avatar cache: bounded memory LRU + a small on-disk copy.
- *
- *  The memory-only cache was wiped on every process start, so reopening the app
- *  always fell back to the letter and waited for a full network download. The
- *  disk copy is sampled to ~128px (a few KB), which lets the first frame after
- *  a cold start show the real avatar again without touching the network.
- */
+private const val CURRENT_AVATAR_KEY = "__current__"
+
+/** exact=true 表示这张图确实来自当前 url 的缓存，不需要再走网络。 */
+private data class AvatarSnapshot(val bitmap: Bitmap?, val exact: Boolean)
+
+/** Two-tier avatar cache: bounded memory LRU + a small on-disk copy. */
 internal object AvatarCache {
-    private const val TARGET_PX = 128 // 36dp 显示约 108px，采样到 128px 足够清晰
+    private const val TARGET_PX = 128
     private const val DISK_DIR = "avatar_cache"
-    private val maxKb = (Runtime.getRuntime().maxMemory() / 1024 / 16).toInt().coerceAtMost(2 * 1024) // ≤2MB or 1/16 heap
+    private const val CURRENT_FILE = "current.png"
+    private const val MAX_DISK_FILES = 12
+    private const val TTL_MS = 30L * 24 * 60 * 60 * 1000
+    private val maxKb = (Runtime.getRuntime().maxMemory() / 1024 / 16).toInt().coerceAtMost(2 * 1024)
     private val lru = object : android.util.LruCache<String, Bitmap>(maxKb) {
-        override fun sizeOf(key: String, value: Bitmap): Int =
-            value.byteCount / 1024 // size in KB, matches maxKb
+        override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount / 1024
     }
 
     fun get(url: String): Bitmap? = synchronized(lru) { lru.get(url) }
     fun put(url: String, bmp: Bitmap) = synchronized(lru) { lru.put(url, bmp) }
+
+    private fun diskDir(context: Context) = File(context.filesDir, DISK_DIR)
 
     /** Stable on-disk name for a URL (no slashes / query characters). */
     private fun diskFile(context: Context, url: String): File {
         val hex = MessageDigest.getInstance("SHA-256")
             .digest(url.toByteArray(Charsets.UTF_8))
             .joinToString("") { "%02x".format(it.toInt() and 0xff) }
-        return File(File(context.filesDir, DISK_DIR), "$hex.png")
+        return File(diskDir(context), "$hex.png")
     }
 
-    /** Cheap synchronous read for the first frame; a sampled avatar is only a few KB. */
+    private fun currentFile(context: Context) = File(diskDir(context), CURRENT_FILE)
+
+    /** Exact URL cache: used when DataStore has already supplied avatarUrl. */
     fun diskGet(context: Context, url: String): Bitmap? = runCatching {
         diskFile(context, url).takeIf { it.exists() }?.let { BitmapFactory.decodeFile(it.absolutePath) }
     }.getOrNull()
 
-    fun diskPut(context: Context, url: String, bmp: Bitmap) = runCatching {
-        val dir = File(context.filesDir, DISK_DIR)
-        if (!dir.exists()) dir.mkdirs()
-        diskFile(context, url).outputStream().use { out ->
-            bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
-        }
+    /**
+     * Stable fallback: readable even when the cold DataStore Flow has not
+     * emitted avatarUrl yet, so the first frame can show the real avatar.
+     */
+    fun currentGet(context: Context): Bitmap? = runCatching {
+        currentFile(context).takeIf { it.exists() }?.let { BitmapFactory.decodeFile(it.absolutePath) }
+    }.getOrNull()?.also { put(CURRENT_AVATAR_KEY, it) }
+
+    private fun write(bmp: Bitmap, file: File) = runCatching {
+        file.parentFile?.mkdirs()
+        file.outputStream().use { out -> bmp.compress(Bitmap.CompressFormat.PNG, 100, out) }
     }
 
-    /** On logout, drop the previous account's avatar so it never lingers on disk. */
-    fun clearDisk(context: Context) = runCatching {
-        File(context.filesDir, DISK_DIR).deleteRecursively()
+    fun diskPut(context: Context, url: String, bmp: Bitmap) = runCatching {
+        write(bmp, diskFile(context, url))
+        write(bmp, currentFile(context))
+        pruneDisk(context)
+    }
+
+    /** Keep only the current avatar plus a small bounded, recent URL cache. */
+    private fun pruneDisk(context: Context) = runCatching {
+        val files = diskDir(context).listFiles()?.filter { it.isFile }.orEmpty()
+        if (files.size <= MAX_DISK_FILES) return@runCatching
+        val cutoff = System.currentTimeMillis() - TTL_MS
+        files.filter { it.name == CURRENT_FILE || it.lastModified() >= cutoff }
+            .sortedByDescending { it.lastModified() }
+            .take(MAX_DISK_FILES)
+            .map { it.name }
+            .toSet()
+            .let { keep -> files.forEach { if (it.name !in keep) runCatching { it.delete() } } }
+    }
+
+    fun clearMemory() = synchronized(lru) { lru.evictAll() }
+
+    fun clearDisk(context: Context) = runCatching { diskDir(context).deleteRecursively() }
+
+    /** Full clear for logout or account switch. */
+    fun clear(context: Context) {
+        clearMemory()
+        clearDisk(context)
     }
 
     /** Decode with inSampleSize so a 460px GitHub avatar never fills memory. */
@@ -88,33 +122,32 @@ internal object AvatarCache {
         BitmapFactory.decodeStream(boundsStream, null, bounds)
         var sample = 1
         val maxDim = maxOf(bounds.outWidth, bounds.outHeight)
-        // inSampleSize 只能取 2 的幂：采样后最长边落在 128px 附近（如 460px -> 115px）。
         while (maxDim / sample > TARGET_PX) sample *= 2
         val opts = BitmapFactory.Options().apply { inSampleSize = sample }
         return BitmapFactory.decodeStream(java.io.ByteArrayInputStream(bytes), null, opts)
     }
 }
 
-/** Avatar with letter fallback. Memory cache first, then disk, then network. */
+private fun initialAvatar(context: Context, url: String?): AvatarSnapshot {
+    if (url.isNullOrBlank()) return AvatarSnapshot(AvatarCache.currentGet(context), false)
+    val exact = AvatarCache.get(url) ?: AvatarCache.diskGet(context, url)
+    if (exact != null) {
+        AvatarCache.put(url, exact)
+        return AvatarSnapshot(exact, true)
+    }
+    // 当前账号上一次成功下载的头像；不算 exact，url 到达后仍会尝试网络刷新。
+    return AvatarSnapshot(AvatarCache.currentGet(context), false)
+}
+
+/** Avatar with letter fallback. Current-disk cache, exact-URL cache, then network. */
 @Composable
 fun AvatarImage(url: String?, name: String, modifier: Modifier = Modifier) {
     val context = LocalContext.current.applicationContext
-    // Keyed on url: switching accounts must not keep the previous avatar if the
-    // new URL fails to download. Memory + disk are both cheap for the first
-    // composition frame, so a cold start no longer flashes the letter.
-    val bitmapState = remember(url) {
-        mutableStateOf(
-            if (url.isNullOrBlank()) null
-            else AvatarCache.get(url) ?: AvatarCache.diskGet(context, url).also { bmp ->
-                if (bmp != null) AvatarCache.put(url, bmp)
-            }
-        )
-    }
+    val state = remember(url) { mutableStateOf(initialAvatar(context, url)) }
 
     LaunchedEffect(url) {
         if (url.isNullOrBlank()) return@LaunchedEffect
-        // Resolved from memory or disk already — skip the network entirely.
-        if (bitmapState.value != null) return@LaunchedEffect
+        if (state.value.exact) return@LaunchedEffect
         val bmp = withContext(Dispatchers.IO) {
             runCatching {
                 val request = Request.Builder().url(url).build()
@@ -122,16 +155,13 @@ fun AvatarImage(url: String?, name: String, modifier: Modifier = Modifier) {
                     if (!resp.isSuccessful) null
                     else resp.body?.bytes()?.let { AvatarCache.decodeSampled(it) }
                 }
-            }.getOrNull()?.also { decoded ->
-                // Persist so the next process start is instant, no download.
-                AvatarCache.diskPut(context, url, decoded)
-            }
+            }.getOrNull()?.also { decoded -> AvatarCache.diskPut(context, url, decoded) }
         }
         // url 可能在下载期间切换：已取消的协程不能再写回状态。
         if (!isActive) return@LaunchedEffect
         if (bmp != null) {
             AvatarCache.put(url, bmp)
-            bitmapState.value = bmp
+            state.value = AvatarSnapshot(bmp, true)
         }
     }
 
@@ -139,8 +169,7 @@ fun AvatarImage(url: String?, name: String, modifier: Modifier = Modifier) {
         modifier = modifier.size(36.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer),
         contentAlignment = Alignment.Center
     ) {
-        val bmp = bitmapState.value
-        val imageBitmap = remember(bmp) { bmp?.asImageBitmap() }
+        val imageBitmap = remember(state.value.bitmap) { state.value.bitmap?.asImageBitmap() }
         if (imageBitmap != null) {
             Image(
                 bitmap = imageBitmap,
