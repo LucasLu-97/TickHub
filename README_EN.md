@@ -1,42 +1,43 @@
 # TickHub
 
-Turn your phone into a scheduler for GitHub Actions.
+[![CI](https://github.com/luxxcas/TickHub/actions/workflows/build-release.yml/badge.svg)](https://github.com/luxxcas/TickHub/actions/workflows/build-release.yml)
+[![Release](https://img.shields.io/github/v/release/luxxcas/TickHub)](https://github.com/luxxcas/TickHub/releases)
+[![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+[![Platform](https://img.shields.io/badge/platform-Android%208%2B-green.svg)](#quick-start)
 
 [简体中文](README.md) · English
 
-GitHub's `on.schedule` can be delayed or skipped during busy periods. For daily check-ins, syncs, or scheduled pulls, one missed run is already too many.
+**Turn your phone into a local scheduler for GitHub Actions.**
 
-TickHub is an Android app that puts the timing on your device. When a rule is due, it calls GitHub's `workflow_dispatch` API. Your workflows stay in GitHub unchanged; your phone decides when to start them. If the network is down, TickHub waits. If a request fails, it retries. If the phone was off or offline when a run was due, it catches up once the device is back.
+GitHub's `on.schedule` can be delayed or skipped during busy periods. TickHub moves the "when" to your device: when a rule is due, it calls GitHub's `workflow_dispatch`. Your workflows stay in GitHub unchanged.
 
 ## Why TickHub
 
 - **Local scheduling**: daily, weekly, every N days, or one-time rules, with multiple time slots, randomized drift, and statutory holidays.
-- **No lost triggers offline**: a network outage doesn't immediately turn a run into a failure; TickHub continues once the network is back.
-- **Trackable retries**: request failures and workflow failures are handled separately, so the retry chain stays visible.
-- **Catch-up runs**: triggers missed while the phone was off or offline are made up after it recovers.
-- **Results you can review**: trigger time, HTTP status, workflow duration, and final result are recorded; result tracking can be turned on as needed.
+- **Offline-safe**: a network outage doesn't immediately fail the trigger; TickHub waits and continues.
+- **Catch-up runs**: triggers missed while the device was off or offline are made up after recovery.
+- **Trackable failures**: request failures and workflow failures are handled separately; retries only cover workflows that actually failed.
+- **Reviewable results**: trigger time, HTTP status, duration, and final state are recorded.
 - **One trigger source**: once `on.schedule` is disabled, TickHub is the only scheduled entry point.
-- **Debugging on demand**: debug logging is off by default and only enabled when you need it.
+- **Low overhead by default**: no always-on polling; debug logging is off unless you enable it.
 
 ## Quick start
 
 ### 1. Disable `on.schedule` in your repository
 
-If you forked a template or your repository already has `on.schedule`, turn it off first. Otherwise GitHub and TickHub will both trigger the same workflow — two runs a day. For check-in workflows, duplicate runs can easily get flagged.
+If your repository already has `on.schedule`, comment it out or delete it. Otherwise GitHub and TickHub will both trigger the same workflow.
 
 ```yaml
 on:
   # schedule:
-  #   - cron: '0 0 * * *'   # comment out, or delete the block
+  #   - cron: '0 0 * * *'
   workflow_dispatch:
 ```
 
-Check it again after syncing from upstream: a merge can bring `schedule` back.
+Check again after syncing from upstream: a merge can bring `schedule` back.
 
 <details>
-<summary>Let an agent do it</summary>
-
-Paste this into Claude, Codex, Cursor, or another coding agent:
+<summary>Let a coding agent do it</summary>
 
 ```text
 Check all workflow files in this GitHub repository, disable on.schedule (including cron), and keep only workflow_dispatch. Add a separate workflow whose only job is to check upstream for updates. When it finds one, merge it into the current branch, then disable any schedule the merge brought back. Use this standalone workflow as the single entry point to trigger the workflows that were previously scheduled, following their original timings via workflow_dispatch or workflow_call. Show me the diff before committing.
@@ -44,19 +45,19 @@ Check all workflow files in this GitHub repository, disable on.schedule (includi
 
 </details>
 
-### 2. Install the APK
+### 2. Install
 
-Download the latest build from [Releases](https://github.com/luxxcas/TickHub/releases). Android 8.0 or newer is required. See [CHANGELOG.md](CHANGELOG.md) for version history.
+Download the latest APK from [Releases](https://github.com/luxxcas/TickHub/releases). Android 8.0 or newer is required.
 
-> From 1.0.9 the package name is `com.luxxcas.tickhub`; the current 1.0.11 was signed with a newly generated release key. If you have 1.0.10 or an older 1.0.11 installed, uninstall it before installing this 1.0.11 (the signature changed, so an in-place upgrade is not possible; uninstalling clears local rules and sign-in state). From this new 1.0.11 onward, normal in-place upgrades work again.
+> The current 1.0.11 build was re-signed and cannot overwrite an older install. Uninstall the old version before installing this one. Uninstalling clears local rules and sign-in state.
 
 ### 3. Sign in with GitHub
 
-Open the app and tap "Sign in with GitHub". A device code will appear in your browser; enter it on GitHub's official page, authorize the app, then switch back.
+Open the app, tap "Sign in with GitHub", enter the device code on GitHub's official page, authorize, and return to the app.
 
-Seeing "GitHub CLI" as the app name is expected — the app uses GitHub's public client ID.
+Seeing "GitHub CLI" as the app name is expected: TickHub uses GitHub's public OAuth client ID.
 
-### 4. Grant the required permissions
+### 4. Grant required permissions
 
 In Settings, enable:
 
@@ -68,21 +69,44 @@ These matter on Chinese ROMs. Without them, alarms may not fire after the app is
 
 ### 5. Pick workflows and create rules
 
-Scan repositories on the Repos tab, expand a repository, and select the workflows you want to manage. You can tap "Run now" first to check the connection.
+On the Repos tab, scan and select the workflows you want to manage. You can tap "Run now" first to verify the connection.
 
 On the Rules tab, create a rule, choose workflows, set the time and repeat pattern, and add drift if needed. One rule can contain several time slots.
 
-### 6. Check the results
+### 6. Check results
 
-The History tab shows the status, HTTP result, and duration of each trigger. When result tracking is enabled, you can also review whether the workflow itself finished successfully.
+The History tab records the status, HTTP result, and duration of each trigger. With result tracking enabled, you can also review the final GitHub Actions run state.
 
-## A run didn't fire?
+## How it works
+
+```mermaid
+flowchart LR
+    A[AlarmManager / manual trigger] --> B[WorkManager]
+    B --> C[DispatchEngine]
+    C --> D[GitHub workflow_dispatch API]
+    D --> E[RunTracker]
+    E --> F[History & notifications]
+    G[(DataStore)] <--> C
+    G <--> F
+```
+
+- **DataStore is the source of truth**: rules, trigger logs, scan results, and settings are persisted locally.
+- **AlarmManager only wakes the app**: lost alarms are repaired on app start, boot, or timezone changes.
+- **WorkManager handles background execution**: network constraints, retries, and process-death recovery are built in.
+- **State transitions are centralized**: scheduling, retries, catch-up, and manual triggers cannot overwrite each other.
+
+## Scope and limits
+
+- Requires an Android 8.0+ device with exact alarms and background execution allowed.
+- Data stays on the device; there is no cloud sync. Uninstalling clears local rules and sign-in state.
+- Tasks still run on GitHub Actions; TickHub only triggers and tracks them.
+- For second-level precision or high-availability scheduling, use GitHub's native `on.schedule` or your own scheduler.
+
+## Troubleshooting
 
 Turn on "Debug log" in Settings, reproduce the issue, then export the log from the log screen.
 
-The log records alarm registration and firing, network waiting, and the HTTP status of each attempt. It contains no token or device code, but it may include your GitHub username, repository names, and workflow names — check before sharing.
-
-Debug logging is off by default and writes nothing until you enable it.
+The log records alarm registration and firing, network waiting, and the HTTP status of each attempt. It contains no token or device code, but it may include your GitHub username, repository names, and workflow names — check before sharing. Debug logging is off by default and writes nothing until enabled.
 
 ## Card gestures
 
@@ -92,53 +116,41 @@ Debug logging is off by default and writes nothing until you enable it.
 
 ## Privacy and security
 
-The token is stored in Android Keystore — never in logs, never uploaded. The app only makes HTTPS calls to GitHub when a rule fires. Notifications about the actual check-in or task still come from your repository's own workflow.
+- The token is stored in Android Keystore — never in logs, never uploaded.
+- The app only makes HTTPS calls to GitHub when a rule fires.
+- The OAuth client ID is GitHub's public value, not a secret.
+- Debug logging is off by default and can be exported and reviewed manually.
 
-The OAuth client ID is GitHub's public value, not a secret.
+## Project layout
 
-## Build it yourself
-
-Push a tag and GitHub Actions will run the tests, check the R8 keep rules, sign the build, and publish the APK. The signing key lives in repository Secrets.
-
-```bash
-git tag v1.0.11 && git push origin v1.0.11
+```text
+app/src/main/java/com/luxxcas/tickhub/
+├── data/        models, DataStore, TokenStore
+├── di/          dependency graph and process services
+├── domain/      pure rule engine and holiday rules
+├── network/     GitHub OAuth and REST API
+├── repository/  state aggregation, caches, transitions
+├── scheduler/   alarms, WorkManager, dispatch, run tracking
+├── ui/          Compose screens, ViewModels, UI state
+└── util/        logging, notifications, localization
 ```
 
-You can also trigger the workflow manually for a test artifact. Manual runs take the dev path: the release variant is signed with the debug key (the production key is never used), the version carries a `-dev` marker and a very low versionCode, and the artifact name contains `dev` too — for debugging only. Its signature differs from the stable build, so uninstall the current version before installing it (it cannot overwrite a stable install).
+`domain` has no Android dependency and is directly unit-testable on the JVM; key state transitions in `scheduler` and `repository` are also extracted into pure functions or testable policies.
 
-Local build (needs Android SDK). A production-signed build requires four environment variables (keep the key local / in CI Secrets, never commit it):
+## Contributing
 
-| Variable | Description |
-| --- | --- |
-| `KEYSTORE_BASE64` | Base64 of the production keystore; decoded into `app/build/tickhub-release.p12` before signing |
-| `KEYSTORE_PASSWORD` | Keystore password |
-| `KEY_PASSWORD` | Private key password |
-| `KEY_ALIAS` | Private key alias |
-
-`KEYSTORE_TYPE` is optional and defaults to `PKCS12`. If signing variables are missing, artifact tasks fail immediately instead of producing a wrongly signed APK; non-artifact tasks such as `./gradlew test` do not require the key.
+JDK 21 and Android SDK are required.
 
 ```bash
-export KEYSTORE_BASE64='<base64 of production keystore>'
-export KEYSTORE_PASSWORD='<keystore password>'
-export KEY_PASSWORD='<private key password>'
-export KEY_ALIAS='<private key alias>'
-./gradlew assembleRelease \
-  -PversionName=1.0.11 -PversionCode=1001200 \
-  -PgithubClientId=<your GitHub OAuth Client ID>
+./gradlew :app:test
+./gradlew :app:assembleRelease -PtickhubDevBuild=true \
+  -PversionName=1.0.11-dev-local -PversionCode=1
 ```
 
-For local debugging, add `-PtickhubDevBuild=true`: the release variant switches to the debug signing key and never touches the production key. The version carries a `-dev` marker with a very low versionCode — for debugging only. Its signature differs from the stable build, so uninstall the current version before installing it.
+`-PtickhubDevBuild=true` uses the debug signing key and never touches the production key; it is for local debugging only. Official releases are produced by pushing a tag, which triggers GitHub Actions to run tests, verify critical R8 keep rules, sign, and publish.
 
-```bash
-./gradlew assembleRelease -PtickhubDevBuild=true \
-  -PversionName=1.0.11-dev-local -PversionCode=1 \
-  -PgithubClientId=<your GitHub OAuth Client ID>
-```
-
-## Docs
-
-Requirements, architecture, data model, API contract, and migration notes are in [`docs/TickHub-开发需求文档.md`](docs/TickHub-开发需求文档.md).
+Design notes, data model, and release details are in [`docs/TickHub-开发需求文档.md`](docs/TickHub-开发需求文档.md).
 
 ## License
 
-Licensed under [Apache License 2.0](LICENSE).
+Licensed under [Apache License 2.0](LICENSE). Third-party notices are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
