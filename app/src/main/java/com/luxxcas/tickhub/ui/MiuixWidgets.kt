@@ -36,6 +36,7 @@ fun AppSwitch(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val stateLabel = if (checked) t("开") else t("关")
     Switch(
         checked = checked,
         onCheckedChange = {
@@ -44,7 +45,7 @@ fun AppSwitch(
         },
         modifier = modifier.semantics {
             contentDescription = description
-            stateDescription = if (checked) t("开") else t("关")
+            stateDescription = stateLabel
         },
     )
 }

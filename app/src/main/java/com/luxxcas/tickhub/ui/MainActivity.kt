@@ -27,7 +27,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.vectorResource
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -148,7 +148,7 @@ private fun TickHubApp() {
                                     tab = index
                                     com.luxxcas.tickhub.util.Haptics.tick(context)
                                 },
-                                icon = vectorResource(icons[index]),
+                                icon = ImageVector.vectorResource(icons[index]),
                                 label = label,
                                 colors = itemColors,
                             )
