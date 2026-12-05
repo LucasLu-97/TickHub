@@ -232,7 +232,7 @@ object L10n {
         "关闭会停用法定节假日规则" to "Turning this off disables statutory holiday rules",
         "浅色" to "Light", "深色" to "Dark", "跟随系统" to "System",
         "仓库 " to "Repo ", " 工作流" to " workflows", "将立即触发「" to "This will trigger \"",
-        "法定工作日/节假日仅中国用户可用" to "Workday/holiday schedules are China-only",
+        "需打开「中国法定节假日」，目前仅匹配中国地区法定日" to "Enable China holidays in Settings; matches China statutory days only",
         "节假日数据未就绪，请在设置开启「中国法定节假日」" to "Holiday data unavailable — enable China holidays in Settings",
         "网络错误：{0}" to "Network error: {0}", "解析响应失败：{0}" to "Failed to parse response: {0}",
         "工作流执行失败（GitHub 结论）" to "Workflow run failed (GitHub conclusion)",

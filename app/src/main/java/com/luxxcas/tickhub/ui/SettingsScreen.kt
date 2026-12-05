@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -27,6 +28,8 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.LaunchedEffect
+import android.widget.Toast
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -99,6 +102,22 @@ fun SettingsScreen(vm: SettingsViewModel, onOpenLogs: (() -> Unit)? = null) {
     }
 
     val update = updateState
+    // One-shot feedback: show a transient toast for up-to-date/failed checks,
+    // then reset so the status does not stay pinned in the card.
+    LaunchedEffect(update) {
+        when (update) {
+            UpdateState.UpToDate -> {
+                Toast.makeText(context, t("已是最新版本"), Toast.LENGTH_SHORT).show()
+                vm.resetUpdateState()
+            }
+            UpdateState.Failed -> {
+                Toast.makeText(context, t("检查更新失败，请稍后重试"), Toast.LENGTH_SHORT).show()
+                vm.resetUpdateState()
+            }
+            is UpdateState.Available -> showReleaseNotes = true
+            else -> Unit
+        }
+    }
     if (showReleaseNotes && update is UpdateState.Available) {
         MessageDialog(
             title = t("发现新版本") + " " + update.release.version,
@@ -167,12 +186,13 @@ fun SettingsScreen(vm: SettingsViewModel, onOpenLogs: (() -> Unit)? = null) {
                 Row {
                     AppButton(
                         onClick = { Haptics.tick(context); openBatterySettings(context) },
-                        modifier = Modifier.weight(1f).padding(end = 4.dp),
+                        modifier = Modifier.weight(1f),
                         colors = ButtonDefaults.buttonColorsPrimary(),
                     ) { Text(t("电池无限制"), maxLines = 1, style = MiuixTheme.textStyles.button) }
+                    Spacer(Modifier.width(12.dp))
                     AppButton(
                         onClick = { Haptics.tick(context); openAppDetails(context) },
-                        modifier = Modifier.weight(1f).padding(start = 4.dp),
+                        modifier = Modifier.weight(1f),
                     ) { Text(t("自启动设置"), maxLines = 1, style = MiuixTheme.textStyles.button) }
                 }
             }
@@ -357,14 +377,16 @@ fun SettingsScreen(vm: SettingsViewModel, onOpenLogs: (() -> Unit)? = null) {
                             Haptics.tick(context)
                         },
                         enabled = curLang != L10n.Lang.ZH,
+                        modifier = Modifier.weight(1f),
                     ) { Text("中文") }
-                    Spacer(Modifier.padding(8.dp))
+                    Spacer(Modifier.width(12.dp))
                     AppButton(
                         onClick = {
                             vm.setLanguage(L10n.Lang.EN)
                             Haptics.tick(context)
                         },
                         enabled = curLang != L10n.Lang.EN,
+                        modifier = Modifier.weight(1f),
                     ) { Text("English") }
                 }
             }
@@ -374,69 +396,42 @@ fun SettingsScreen(vm: SettingsViewModel, onOpenLogs: (() -> Unit)? = null) {
             Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(16.dp)) {
                 Text(t("关于"), style = MiuixTheme.textStyles.title4)
                 Spacer(Modifier.height(4.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        t("当前版本") + " " + com.luxxcas.tickhub.BuildConfig.VERSION_NAME,
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = scheme.onSurfaceVariantSummary,
-                        modifier = Modifier.weight(1f),
-                    )
-                    when (update) {
-                        UpdateState.UpToDate -> Text(
-                            t("已是最新版本"),
-                            style = MiuixTheme.textStyles.footnote2,
-                            color = scheme.onSurfaceVariantSummary,
-                        )
-                        UpdateState.Failed -> Text(
-                            t("检查更新失败"),
-                            style = MiuixTheme.textStyles.footnote2,
-                            color = scheme.error,
-                        )
-                        else -> Unit
-                    }
-                }
+                Text(
+                    t("当前版本") + " " + com.luxxcas.tickhub.BuildConfig.VERSION_NAME,
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = scheme.onSurfaceVariantSummary,
+                )
                 Spacer(Modifier.height(8.dp))
-                Row {
-                    AppButton(
-                        onClick = { Haptics.tick(context); vm.checkUpdate() },
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    ActionText(
+                        text = if (update is UpdateState.Checking) t("正在检查更新…") else t("检查更新"),
+                        onClick = { vm.checkUpdate() },
                         enabled = update !is UpdateState.Checking,
-                        colors = ButtonDefaults.buttonColorsPrimary(),
-                        modifier = Modifier.weight(1f).padding(end = 4.dp),
-                    ) {
-                        Text(
-                            if (update is UpdateState.Checking) t("正在检查更新…") else t("检查更新"),
-                            maxLines = 1,
-                        )
-                    }
-                    AppButton(
-                        onClick = { Haptics.tick(context); openUrl(context, UpdateChecker.PROJECT_URL) },
-                        modifier = Modifier.weight(1f).padding(start = 4.dp),
-                    ) {
-                        Text(t("项目地址"), maxLines = 1)
-                    }
+                    )
+                    Spacer(Modifier.width(20.dp))
+                    ActionText(
+                        text = t("项目地址"),
+                        onClick = { openUrl(context, UpdateChecker.PROJECT_URL) },
+                    )
                 }
-                when (update) {
-                    is UpdateState.Available -> {
-                        Text(
-                            t("发现新版本") + " " + update.release.version,
-                            style = MiuixTheme.textStyles.body2,
-                            color = scheme.primary,
+                if (update is UpdateState.Available) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        t("发现新版本") + " " + update.release.version,
+                        style = MiuixTheme.textStyles.body2,
+                        color = scheme.primary,
+                    )
+                    Row {
+                        ActionText(
+                            text = t("查看更新日志"),
+                            onClick = { showReleaseNotes = true },
                         )
-                        Row {
-                            AppTextButton(
-                                text = t("查看更新日志"),
-                                onClick = { Haptics.tick(context); showReleaseNotes = true },
-                                colors = ButtonDefaults.textButtonColorsPrimary(),
-                                modifier = Modifier.weight(1f),
-                            )
-                            AppTextButton(
-                                text = t("在浏览器打开"),
-                                onClick = { Haptics.tick(context); openUrl(context, update.release.url) },
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
+                        Spacer(Modifier.width(12.dp))
+                        ActionText(
+                            text = t("在浏览器打开"),
+                            onClick = { openUrl(context, update.release.url) },
+                        )
                     }
-                    else -> Unit
                 }
             }
             Spacer(Modifier.height(24.dp))

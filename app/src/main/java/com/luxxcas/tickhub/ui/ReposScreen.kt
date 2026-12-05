@@ -280,7 +280,7 @@ private fun RepoCardContent(
                     Spacer(Modifier.padding(horizontal = 8.dp))
                     Text(wf.name, style = MiuixTheme.textStyles.body2, modifier = Modifier.weight(1f))
                     ActionText(
-                        text = t("触发"),
+                        text = t("立即触发"),
                         onClick = { onTriggerWorkflow(wf) },
                     )
                 }

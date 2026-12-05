@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
@@ -96,19 +97,22 @@ fun RuleEditScreen(
             Text(t("还没有纳管的工作流。请先在「仓库」页勾选工作流。"), color = MiuixTheme.colorScheme.error)
         }
         grouped.forEach { (repoId, wfs) ->
-            ActionText(
-                text = "${repoLabel(repoId)}  (${wfs.size})  ${if (expandedRepo == repoId) "▾" else "▸"}",
+            ArrowText(
+                text = "${repoLabel(repoId)}  (${wfs.size})",
+                expanded = expandedRepo == repoId,
                 onClick = {
                     clearError()
                     expandedRepo = if (expandedRepo == repoId) null else repoId
                 },
-                modifier = Modifier.padding(vertical = 2.dp),
             )
             if (expandedRepo == repoId) {
-                wfs.chunked(3).forEach { row ->
-                    Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
+                wfs.chunked(2).forEach { row ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+                        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp),
+                    ) {
                         row.forEach { wf ->
-                            ChoiceText(
+                            ChoiceChip(
                                 text = wf.name,
                                 selected = selectedIds.contains(wf.id),
                                 onClick = {
@@ -118,9 +122,9 @@ fun RuleEditScreen(
                                 modifier = Modifier.weight(1f),
                             )
                         }
-                        repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                        repeat(2 - row.size) { Spacer(Modifier.weight(1f)) }
                     }
-                    Spacer(Modifier.height(4.dp))
+                    Spacer(Modifier.height(10.dp))
                 }
             }
         }
@@ -130,7 +134,8 @@ fun RuleEditScreen(
         Spacer(Modifier.height(8.dp))
         timeSlots.forEachIndexed { idx, slot ->
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 4.dp)) {
-                Text(t("时间") + " ${idx + 1}: $slot", style = MiuixTheme.textStyles.body1, modifier = Modifier.weight(1f))
+                Text(t("时间") + " ${idx + 1}: $slot", style = MiuixTheme.textStyles.body1)
+                Spacer(Modifier.width(4.dp))
                 ActionText(
                     text = t("修改"),
                     onClick = { clearError(); editingSlotIndex = idx },
@@ -166,33 +171,43 @@ fun RuleEditScreen(
         Spacer(Modifier.height(8.dp))
         // FlowRow: chips size to their own text and wrap only when needed,
         // so long translations never get squeezed into two-line chips.
-        FlowRow(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(4.dp)) {
+        FlowRow(
+            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp),
+            verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp),
+        ) {
             RuleType.entries.filter { it != RuleType.WEEKDAYS }.forEach { tp ->
-                ChoiceText(
+                ChoiceChip(
                     text = t(RULE_TYPE_LABELS[tp] ?: tp.name),
                     selected = type == tp,
                     onClick = { clearError(); type = tp },
                 )
             }
         }
-        Spacer(Modifier.height(4.dp))
+        Spacer(Modifier.height(6.dp))
         Text(
-            t("法定工作日/节假日仅中国用户可用"),
+            t("需打开「中国法定节假日」，目前仅匹配中国地区法定日"),
             style = MiuixTheme.textStyles.footnote2,
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary
         )
         when (type) {
-            RuleType.ONCE -> ActionText(
-                text = t("日期：") + "$onceDate  " + t("修改"),
-                onClick = { clearError(); dateTarget = "once"; showDate = true },
-                modifier = Modifier.padding(top = 4.dp),
-            )
+            RuleType.ONCE -> {
+                Spacer(Modifier.height(8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(t("日期：") + onceDate, style = MiuixTheme.textStyles.body1)
+                    Spacer(Modifier.width(4.dp))
+                    ActionText(text = t("修改"), onClick = { clearError(); dateTarget = "once"; showDate = true })
+                }
+            }
             RuleType.WEEKLY -> {
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(10.dp))
                 Text(t("选择星期（可多选）"), style = MiuixTheme.textStyles.subtitle)
-                Row(modifier = Modifier.fillMaxWidth()) {
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp),
+                ) {
                     (1..7).forEach { d ->
-                        ChoiceText(
+                        ChoiceChip(
                             text = t(WEEKDAY_LABELS[d] ?: d.toString()),
                             selected = selectedDays.contains(d),
                             onClick = {
@@ -205,15 +220,17 @@ fun RuleEditScreen(
                 }
             }
             RuleType.EVERY_N_DAYS -> {
-                ActionText(
-                    text = t("每隔 ") + "$interval" + t(" 天（1=每天）") + "  " + t("修改"),
-                    onClick = { clearError(); showInterval = true },
-                    modifier = Modifier.padding(top = 4.dp),
-                )
-                ActionText(
-                    text = t("起始日期：") + "$startDate  " + t("修改"),
-                    onClick = { clearError(); dateTarget = "start"; showDate = true },
-                )
+                Spacer(Modifier.height(8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(t("每隔 ") + "$interval" + t(" 天（1=每天）"), style = MiuixTheme.textStyles.body1)
+                    Spacer(Modifier.width(4.dp))
+                    ActionText(text = t("修改"), onClick = { clearError(); showInterval = true })
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(t("起始日期：") + startDate, style = MiuixTheme.textStyles.body1)
+                    Spacer(Modifier.width(4.dp))
+                    ActionText(text = t("修改"), onClick = { clearError(); dateTarget = "start"; showDate = true })
+                }
             }
             else -> Unit
         }
@@ -221,9 +238,12 @@ fun RuleEditScreen(
 
         Text(t("④ 随机漂移（规避签到规律检测）"), style = MiuixTheme.textStyles.title4)
         Spacer(Modifier.height(8.dp))
-        FlowRow(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(4.dp)) {
+        FlowRow(
+            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp),
+            verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp),
+        ) {
             listOf(0, 10, 30, 60).forEach { d ->
-                ChoiceText(
+                ChoiceChip(
                     text = if (d == 0) t("不漂移") else "$d" + t("分"),
                     selected = driftMinutes == d,
                     onClick = { clearError(); driftMinutes = d },
@@ -310,7 +330,7 @@ fun RuleEditScreen(
             modifier = Modifier.weight(1f),
             colors = ButtonDefaults.buttonColorsPrimary(),
         ) { Text(t("保存")) }
-            Spacer(Modifier.padding(8.dp))
+            Spacer(Modifier.width(16.dp))
             AppButton(onClick = { Haptics.tick(context); onCancel() }, modifier = Modifier.weight(1f)) { Text(t("取消")) }
         }
     }

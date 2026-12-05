@@ -274,7 +274,7 @@ private fun RuleCardContent(rule: Rule, onToggle: (Boolean) -> Unit, onEdit: () 
                 RunningIndicator(startAt = runningStart)
             }
             Spacer(Modifier.weight(1f))
-            ActionText(text = t("触发"), onClick = onTriggerNow)
+            ActionText(text = t("立即触发"), onClick = onTriggerNow)
             ActionText(text = t("编辑"), onClick = onEdit)
         }
     }

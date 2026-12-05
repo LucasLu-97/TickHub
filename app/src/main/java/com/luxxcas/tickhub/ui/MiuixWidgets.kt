@@ -2,19 +2,18 @@ package com.luxxcas.tickhub.ui
 
 import com.luxxcas.tickhub.util.t
 
-import androidx.compose.foundation.background
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
@@ -32,14 +31,19 @@ import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.SwitchDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.Next
+import top.yukonga.miuix.kmp.symbol.SymbolWeights
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.LocalDismissState
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.window.WindowDialog
 
 /**
- * Thin adapters around real Miuix components. They only add TickHub's app-wide
- * haptic preference, accessibility labels and compact chip sizing; all visuals
- * come from Miuix.
+ * Thin adapters around Miuix components: TickHub only adds its app-wide haptic
+ * preference and accessibility labels. Sizing and colors follow Miuix/HyperOS
+ * defaults (40dp button height, 16dp corner radius) unless a specific control
+ * needs a neutral color override.
  */
 @Composable
 fun AppSwitch(
@@ -89,11 +93,7 @@ fun AppCheckbox(
     )
 }
 
-/**
- * Compact Button for TickHub's dense utility screens: Miuix's stock 40dp
- * height + 16dp inside padding made adjacent controls crowd each other.
- * Call sites keep using the same `colors`/`modifier` API.
- */
+/** Dialog/action button with Miuix's stock size. */
 @Composable
 fun AppButton(
     onClick: () -> Unit,
@@ -106,16 +106,12 @@ fun AppButton(
         onClick = onClick,
         modifier = modifier,
         enabled = enabled,
-        minWidth = 48.dp,
-        minHeight = 34.dp,
-        cornerRadius = 10.dp,
-        insideMargin = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
         colors = colors,
         content = content,
     )
 }
 
-/** Compact TextButton matching [AppButton]'s footprint. */
+/** Text button with Miuix's stock size. */
 @Composable
 fun AppTextButton(
     text: String,
@@ -130,22 +126,18 @@ fun AppTextButton(
         onClick = onClick,
         modifier = modifier,
         enabled = enabled,
-        minWidth = 48.dp,
-        minHeight = 34.dp,
-        cornerRadius = 10.dp,
-        insideMargin = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
         colors = colors,
         textStyle = textStyle,
     )
 }
 
 /**
- * Lightweight single/multi-choice option: just text with a thin indicator
- * when selected. No filled rounded rectangle — dense forms with many options
- * looked crowded when every choice was a button-sized block.
+ * HyperOS-style selectable option: a filled rounded block whose background
+ * makes it obviously tappable. Selected uses the primary tint; unselected a
+ * clearly visible neutral gray. Uses Miuix's stock 40dp/16dp sizing.
  */
 @Composable
-fun ChoiceText(
+fun ChoiceChip(
     text: String,
     selected: Boolean,
     onClick: () -> Unit,
@@ -153,33 +145,22 @@ fun ChoiceText(
 ) {
     val scheme = MiuixTheme.colorScheme
     val context = LocalContext.current
-    Column(
-        modifier = modifier
-            .clickable(role = androidx.compose.ui.semantics.Role.RadioButton) {
-                onClick()
-                Haptics.tick(context)
-            }
-            .padding(horizontal = 8.dp, vertical = 8.dp),
-        horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
+    Button(
+        onClick = {
+            onClick()
+            Haptics.tick(context)
+        },
+        modifier = modifier,
+        colors = ButtonDefaults.buttonColors(
+            color = if (selected) scheme.primary else scheme.secondaryVariant,
+            contentColor = if (selected) scheme.onPrimary else scheme.onSecondaryVariant,
+        ),
     ) {
-        Text(
-            text,
-            maxLines = 1,
-            color = if (selected) scheme.primary else scheme.onSurfaceVariantSummary,
-            style = MiuixTheme.textStyles.body2,
-            fontWeight = if (selected) androidx.compose.ui.text.font.FontWeight.Medium else null,
-        )
-        Spacer(Modifier.height(4.dp))
-        Box(
-            Modifier
-                .height(2.dp)
-                .width(20.dp)
-                .background(if (selected) scheme.primary else androidx.compose.ui.graphics.Color.Transparent)
-        )
+        Text(text, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
     }
 }
 
-/** Plain text action link (no filled button) for inline edits. */
+/** Inline text action link for edits placed immediately next to their value. */
 @Composable
 fun ActionText(
     text: String,
@@ -194,10 +175,45 @@ fun ActionText(
             onClick()
             Haptics.tick(context)
         }
-            .padding(horizontal = 8.dp, vertical = 8.dp),
+            .padding(horizontal = 6.dp, vertical = 4.dp),
         color = if (enabled) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.disabledPrimary,
         style = MiuixTheme.textStyles.body2,
     )
+}
+
+/**
+ * Expandable row label with Miuix's official Next chevron icon, matching
+ * ArrowPreference's end action.
+ */
+@Composable
+fun ArrowText(
+    text: String,
+    expanded: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    color: androidx.compose.ui.graphics.Color = MiuixTheme.colorScheme.primary,
+) {
+    val context = LocalContext.current
+    Row(
+        modifier = modifier
+            .clickable(role = androidx.compose.ui.semantics.Role.Button) {
+                onClick()
+                Haptics.tick(context)
+            }
+            .padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(text, color = color, style = MiuixTheme.textStyles.body1)
+        Spacer(Modifier.width(4.dp))
+        Image(
+            painter = rememberSymbolPainter(MiuixIcons.Symbol.Next, weight = SymbolWeights.Light),
+            contentDescription = null,
+            modifier = Modifier
+                .size(width = 10.dp, height = 16.dp)
+                .graphicsLayer { rotationZ = if (expanded) 90f else 0f },
+            colorFilter = ColorFilter.tint(color),
+        )
+    }
 }
 
 /** Miuix window-level confirmation dialog. */
@@ -219,12 +235,13 @@ fun ConfirmDialog(
         val dismiss = LocalDismissState.current
         val scheme = MiuixTheme.colorScheme
         Row(modifier = Modifier.fillMaxWidth()) {
-            TextButton(
+            AppTextButton(
                 text = t("取消"),
                 onClick = { dismiss?.invoke(); onDismiss() },
                 modifier = Modifier.weight(1f),
             )
-            TextButton(
+            Spacer(Modifier.width(12.dp))
+            AppTextButton(
                 text = confirmLabel,
                 onClick = { dismiss?.invoke(); onConfirm() },
                 modifier = Modifier.weight(1f),
@@ -256,7 +273,7 @@ fun MessageDialog(
         onDismissRequest = onDismiss,
     ) {
         val dismiss = LocalDismissState.current
-        TextButton(
+        AppTextButton(
             text = confirmLabel,
             onClick = { dismiss?.invoke(); onDismiss() },
             colors = ButtonDefaults.textButtonColorsPrimary(),

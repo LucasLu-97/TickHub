@@ -1,6 +1,5 @@
 package com.luxxcas.tickhub.ui
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -16,7 +15,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
@@ -65,14 +63,8 @@ fun WheelPicker(
     }
 
     Box(modifier = modifier.height(viewportHeight)) {
-        // centered selection highlight
-        Box(
-            modifier = Modifier
-                .align(Alignment.Center)
-                .fillMaxWidth()
-                .height(rowHeight)
-                .background(MiuixTheme.colorScheme.primary.copy(alpha = 0.10f))
-        )
+        // HyperOS alarm wheel has NO highlight block: the centered value is
+        // simply larger and darker, neighbors progressively smaller/lighter.
         LazyColumn(
             state = listState,
             flingBehavior = flingBehavior,
@@ -81,19 +73,24 @@ fun WheelPicker(
         ) {
             items(items.size) { index ->
                 val dist = abs(index - listState.firstVisibleItemIndex)
-                val scale = when (dist) { 0 -> 1.25f; 1 -> 1f; else -> 0.85f }
-                val alpha = when (dist) { 0 -> 1f; 1 -> 0.75f; else -> 0.45f }
+                // HyperOS: centered value is large and black; the two neighbours
+                // are smaller and gray, fading further out. No highlight block.
+                val fontSize = when (dist) { 0 -> 30; 1 -> 24; else -> 20 }
+                val color = when (dist) {
+                    0 -> MiuixTheme.colorScheme.onBackground
+                    1 -> MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.75f)
+                    else -> MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.4f)
+                }
                 Box(
                     modifier = Modifier.fillMaxWidth().height(rowHeight),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         items[index],
-                        style = MiuixTheme.textStyles.body1,
+                        fontSize = androidx.compose.ui.unit.sp(fontSize),
+                        color = color,
                         textAlign = TextAlign.Center,
-                        modifier = Modifier
-                            .graphicsLayer(scaleX = scale, scaleY = scale, alpha = alpha)
-                            .semantics { stateDescription = items.getOrNull(index).orEmpty() }
+                        modifier = Modifier.semantics { stateDescription = items.getOrNull(index).orEmpty() }
                     )
                 }
             }
