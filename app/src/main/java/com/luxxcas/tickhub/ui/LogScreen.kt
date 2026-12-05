@@ -37,7 +37,6 @@ import com.luxxcas.tickhub.util.L10n
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Scaffold
@@ -90,12 +89,12 @@ fun LogScreen(onBack: (() -> Unit)? = null) {
             Spacer(Modifier.height(12.dp))
 
             Row {
-                Button(
+                AppButton(
                     onClick = { reloadLogs() },
                     modifier = Modifier.weight(1f).padding(end = 4.dp),
                     colors = ButtonDefaults.buttonColorsPrimary(),
                 ) { Text(t("刷新")) }
-                Button(
+                AppButton(
                     onClick = {
                         copyToClipboard(context, logText)
                         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
@@ -107,11 +106,11 @@ fun LogScreen(onBack: (() -> Unit)? = null) {
             }
             Spacer(Modifier.height(8.dp))
             Row {
-                Button(
+                AppButton(
                     onClick = { shareLogFile(context) },
                     modifier = Modifier.weight(1f).padding(end = 4.dp),
                 ) { Text(t("分享日志文件")) }
-                Button(
+                AppButton(
                     onClick = {
                         AppLogger.clear()
                         reloadLogs()

@@ -25,7 +25,6 @@ import com.luxxcas.tickhub.data.TriggerStatus
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTopAppBar
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.time.Instant
 import java.time.ZoneId
@@ -55,14 +54,14 @@ fun HistoryScreen(vm: HistoryViewModel) {
                 title = t("触发历史"),
                 actions = {
                     if (multiSelect) {
-                        TextButton(
+                        AppTextButton(
                             text = t("全选"),
                             onClick = {
                                 com.luxxcas.tickhub.util.Haptics.tick(context)
                                 selectedIds = if (selectedLogIds.size == logs.size) emptySet() else logs.map { it.id }.toSet()
                             },
                         )
-                        TextButton(
+                        AppTextButton(
                             text = t("删除"),
                             onClick = {
                                 com.luxxcas.tickhub.util.Haptics.tick(context)
@@ -70,7 +69,7 @@ fun HistoryScreen(vm: HistoryViewModel) {
                                 selectedIds = emptySet(); multiSelect = false
                             },
                         )
-                        TextButton(
+                        AppTextButton(
                             text = t("取消"),
                             onClick = { com.luxxcas.tickhub.util.Haptics.tick(context); multiSelect = false; selectedIds = emptySet() },
                         )

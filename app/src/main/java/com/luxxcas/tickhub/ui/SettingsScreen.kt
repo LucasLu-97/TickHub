@@ -40,14 +40,12 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.luxxcas.tickhub.util.Haptics
 import com.luxxcas.tickhub.util.L10n
-import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTopAppBar
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
@@ -161,18 +159,18 @@ fun SettingsScreen(vm: SettingsViewModel, onOpenLogs: (() -> Unit)? = null) {
                 )
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    t("国产 ROM 还需开启「自启动」权限，否则划掉后台后定时任务不会执行。"),
+                    t("国产 ROM 请开启「自启动」，否则划掉后台后不会执行。"),
                     style = MiuixTheme.textStyles.footnote2,
                     color = scheme.onSurfaceVariantSummary,
                 )
                 Spacer(Modifier.height(12.dp))
                 Row {
-                    Button(
+                    AppButton(
                         onClick = { Haptics.tick(context); openBatterySettings(context) },
                         modifier = Modifier.weight(1f).padding(end = 4.dp),
                         colors = ButtonDefaults.buttonColorsPrimary(),
                     ) { Text(t("电池无限制"), maxLines = 1, style = MiuixTheme.textStyles.button) }
-                    Button(
+                    AppButton(
                         onClick = { Haptics.tick(context); openAppDetails(context) },
                         modifier = Modifier.weight(1f).padding(start = 4.dp),
                     ) { Text(t("自启动设置"), maxLines = 1, style = MiuixTheme.textStyles.button) }
@@ -193,7 +191,7 @@ fun SettingsScreen(vm: SettingsViewModel, onOpenLogs: (() -> Unit)? = null) {
                     )
                     if (!canExact) {
                         Spacer(Modifier.height(8.dp))
-                        Button(
+                        AppButton(
                             onClick = { Haptics.tick(context); openExactAlarmSettings(context) },
                             colors = ButtonDefaults.buttonColorsPrimary(),
                         ) { Text(t("去开启精确闹钟")) }
@@ -212,7 +210,7 @@ fun SettingsScreen(vm: SettingsViewModel, onOpenLogs: (() -> Unit)? = null) {
                         style = MiuixTheme.textStyles.body2,
                     )
                     Spacer(Modifier.height(8.dp))
-                    Button(
+                    AppButton(
                         onClick = { Haptics.tick(context); openNotificationSettings(context) },
                         colors = ButtonDefaults.buttonColorsPrimary(),
                     ) { Text(t("去开启通知权限")) }
@@ -353,7 +351,7 @@ fun SettingsScreen(vm: SettingsViewModel, onOpenLogs: (() -> Unit)? = null) {
                 Text(t("语言"), style = MiuixTheme.textStyles.title4)
                 Spacer(Modifier.height(8.dp))
                 Row {
-                    Button(
+                    AppButton(
                         onClick = {
                             vm.setLanguage(L10n.Lang.ZH)
                             Haptics.tick(context)
@@ -361,7 +359,7 @@ fun SettingsScreen(vm: SettingsViewModel, onOpenLogs: (() -> Unit)? = null) {
                         enabled = curLang != L10n.Lang.ZH,
                     ) { Text("中文") }
                     Spacer(Modifier.padding(8.dp))
-                    Button(
+                    AppButton(
                         onClick = {
                             vm.setLanguage(L10n.Lang.EN)
                             Haptics.tick(context)
@@ -376,14 +374,30 @@ fun SettingsScreen(vm: SettingsViewModel, onOpenLogs: (() -> Unit)? = null) {
             Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(16.dp)) {
                 Text(t("关于"), style = MiuixTheme.textStyles.title4)
                 Spacer(Modifier.height(4.dp))
-                Text(
-                    t("当前版本") + " " + com.luxxcas.tickhub.BuildConfig.VERSION_NAME,
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = scheme.onSurfaceVariantSummary,
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        t("当前版本") + " " + com.luxxcas.tickhub.BuildConfig.VERSION_NAME,
+                        style = MiuixTheme.textStyles.footnote1,
+                        color = scheme.onSurfaceVariantSummary,
+                        modifier = Modifier.weight(1f),
+                    )
+                    when (update) {
+                        UpdateState.UpToDate -> Text(
+                            t("已是最新版本"),
+                            style = MiuixTheme.textStyles.footnote2,
+                            color = scheme.onSurfaceVariantSummary,
+                        )
+                        UpdateState.Failed -> Text(
+                            t("检查更新失败"),
+                            style = MiuixTheme.textStyles.footnote2,
+                            color = scheme.error,
+                        )
+                        else -> Unit
+                    }
+                }
                 Spacer(Modifier.height(8.dp))
                 Row {
-                    Button(
+                    AppButton(
                         onClick = { Haptics.tick(context); vm.checkUpdate() },
                         enabled = update !is UpdateState.Checking,
                         colors = ButtonDefaults.buttonColorsPrimary(),
@@ -394,7 +408,7 @@ fun SettingsScreen(vm: SettingsViewModel, onOpenLogs: (() -> Unit)? = null) {
                             maxLines = 1,
                         )
                     }
-                    Button(
+                    AppButton(
                         onClick = { Haptics.tick(context); openUrl(context, UpdateChecker.PROJECT_URL) },
                         modifier = Modifier.weight(1f).padding(start = 4.dp),
                     ) {
@@ -409,35 +423,25 @@ fun SettingsScreen(vm: SettingsViewModel, onOpenLogs: (() -> Unit)? = null) {
                             color = scheme.primary,
                         )
                         Row {
-                            TextButton(
+                            AppTextButton(
                                 text = t("查看更新日志"),
                                 onClick = { Haptics.tick(context); showReleaseNotes = true },
                                 colors = ButtonDefaults.textButtonColorsPrimary(),
                                 modifier = Modifier.weight(1f),
                             )
-                            TextButton(
+                            AppTextButton(
                                 text = t("在浏览器打开"),
                                 onClick = { Haptics.tick(context); openUrl(context, update.release.url) },
                                 modifier = Modifier.weight(1f),
                             )
                         }
                     }
-                    UpdateState.UpToDate -> Text(
-                        t("已是最新版本"),
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = scheme.onSurfaceVariantSummary,
-                    )
-                    UpdateState.Failed -> Text(
-                        t("检查更新失败，请稍后重试"),
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = scheme.error,
-                    )
                     else -> Unit
                 }
             }
             Spacer(Modifier.height(24.dp))
 
-            Button(
+            AppButton(
                 onClick = { Haptics.tick(context); confirmLogout = true },
                 modifier = Modifier.fillMaxWidth(),
             ) { Text(t("退出登录"), color = scheme.primary) }

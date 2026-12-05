@@ -33,13 +33,11 @@ import androidx.compose.ui.unit.dp
 import com.luxxcas.tickhub.util.L10n
 import com.luxxcas.tickhub.util.t
 import com.luxxcas.tickhub.util.tFormat
-import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
@@ -60,7 +58,7 @@ fun LoginScreen(state: LoginUiState, vm: AuthViewModel, configured: Boolean) {
             textAlign = TextAlign.Center,
         )
         Spacer(Modifier.height(8.dp))
-        TextButton(
+        AppTextButton(
             text = if (lang == L10n.Lang.EN) "中文" else "English",
             onClick = { vm.setLanguage(if (lang == L10n.Lang.EN) L10n.Lang.ZH else L10n.Lang.EN) },
         )
@@ -100,7 +98,7 @@ fun LoginScreen(state: LoginUiState, vm: AuthViewModel, configured: Boolean) {
                 textAlign = TextAlign.Center,
             )
             Spacer(Modifier.height(8.dp))
-            Button(onClick = { vm.startDeviceFlow() }, colors = ButtonDefaults.buttonColorsPrimary()) {
+            AppButton(onClick = { vm.startDeviceFlow() }, colors = ButtonDefaults.buttonColorsPrimary()) {
                 Text(t("重试"))
             }
         } else if (state.userCode != null) {
@@ -118,14 +116,14 @@ fun LoginScreen(state: LoginUiState, vm: AuthViewModel, configured: Boolean) {
                         modifier = Modifier.horizontalScroll(rememberScrollState()),
                     )
                     Spacer(Modifier.height(12.dp))
-                    Button(onClick = {
+                    AppButton(onClick = {
                         copyToClipboard(context, code)
                         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
                             Toast.makeText(context, L10n.tNow("设备码已复制"), Toast.LENGTH_SHORT).show()
                         }
                     }) { Text(t("复制设备码")) }
                     Spacer(Modifier.height(12.dp))
-                    Button(
+                    AppButton(
                         onClick = {
                             val uri = state.verificationUri ?: "https://github.com/login/device"
                             if (!openBrowser(context, uri)) {
@@ -178,17 +176,17 @@ fun LoginScreen(state: LoginUiState, vm: AuthViewModel, configured: Boolean) {
             }
             Spacer(Modifier.height(12.dp))
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
+                AppButton(
                     onClick = { vm.startDeviceFlow() },
                     modifier = Modifier.weight(1f),
                 ) { Text(t("重新获取设备码")) }
-                Button(
+                AppButton(
                     onClick = { vm.cancelDeviceFlow() },
                     modifier = Modifier.weight(1f),
                 ) { Text(t("取消")) }
             }
         } else {
-            Button(
+            AppButton(
                 onClick = { vm.startDeviceFlow() },
                 enabled = !state.loading,
                 colors = ButtonDefaults.buttonColorsPrimary(),

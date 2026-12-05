@@ -20,6 +20,10 @@ private val LightColors = lightColorScheme(
     primaryVariant = androidx.compose.ui.graphics.Color(0xFF3B7CFF),
     secondary = androidx.compose.ui.graphics.Color(0xFF3B7CFF),
     onSecondary = androidx.compose.ui.graphics.Color.White,
+    // Miuix's default secondaryVariant (0xFFF0F0F0) is nearly invisible on
+    // TickHub's light background; use a clearly perceptible neutral gray.
+    secondaryVariant = androidx.compose.ui.graphics.Color(0xFFE2E5EA),
+    onSecondaryVariant = androidx.compose.ui.graphics.Color(0xFF22262C),
     background = androidx.compose.ui.graphics.Color(0xFFF2F3F5),
     onBackground = androidx.compose.ui.graphics.Color(0xFF1A1A1A),
     surface = androidx.compose.ui.graphics.Color(0xFFFFFFFF),
@@ -40,6 +44,8 @@ private val DarkColors = darkColorScheme(
     primaryVariant = androidx.compose.ui.graphics.Color(0xFF8AB4FF),
     secondary = androidx.compose.ui.graphics.Color(0xFF8AB4FF),
     onSecondary = androidx.compose.ui.graphics.Color(0xFF101418),
+    secondaryVariant = androidx.compose.ui.graphics.Color(0xFF3A3E45),
+    onSecondaryVariant = androidx.compose.ui.graphics.Color(0xFFECEFF1),
     background = androidx.compose.ui.graphics.Color(0xFF17181A),
     onBackground = androidx.compose.ui.graphics.Color(0xFFECEFF1),
     surface = androidx.compose.ui.graphics.Color(0xFF232427),

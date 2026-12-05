@@ -16,7 +16,6 @@ import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTopAppBar
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
@@ -134,14 +133,14 @@ fun RulesScreen(vm: RuleViewModel) {
                 title = t("触发规则"),
                 actions = {
                     if (multiSelect) {
-                        TextButton(
+                        AppTextButton(
                             text = t("全选"),
                             onClick = {
                                 Haptics.tick(context)
                                 selectedIds = if (selectedIds.size == rules.size) emptySet() else rules.map { it.id }.toSet()
                             },
                         )
-                        TextButton(
+                        AppTextButton(
                             text = t("删除"),
                             onClick = {
                                 Haptics.tick(context)
@@ -149,7 +148,7 @@ fun RulesScreen(vm: RuleViewModel) {
                                 selectedIds = emptySet(); multiSelect = false
                             },
                         )
-                        TextButton(
+                        AppTextButton(
                             text = t("取消"),
                             onClick = { Haptics.tick(context); multiSelect = false; selectedIds = emptySet() },
                         )
@@ -275,8 +274,8 @@ private fun RuleCardContent(rule: Rule, onToggle: (Boolean) -> Unit, onEdit: () 
                 RunningIndicator(startAt = runningStart)
             }
             Spacer(Modifier.weight(1f))
-            TextButton(text = t("立即触发"), onClick = onTriggerNow)
-            TextButton(text = t("编辑"), onClick = onEdit)
+            AppTextButton(text = t("立即触发"), onClick = onTriggerNow)
+            AppTextButton(text = t("编辑"), onClick = onEdit)
         }
     }
 }

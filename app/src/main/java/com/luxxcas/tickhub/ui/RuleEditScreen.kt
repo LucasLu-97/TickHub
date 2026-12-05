@@ -13,10 +13,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -98,7 +96,7 @@ fun RuleEditScreen(
             Text(t("还没有纳管的工作流。请先在「仓库」页勾选工作流。"), color = MiuixTheme.colorScheme.error)
         }
         grouped.forEach { (repoId, wfs) ->
-            TextButton(
+            AppTextButton(
                 text = "${repoLabel(repoId)}  (${wfs.size})  ${if (expandedRepo == repoId) "▾" else "▸"}",
                 onClick = {
                     clearError()
@@ -133,12 +131,12 @@ fun RuleEditScreen(
         timeSlots.forEachIndexed { idx, slot ->
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 2.dp)) {
                 Text(t("时间") + " ${idx + 1}: $slot", style = MiuixTheme.textStyles.body1, modifier = Modifier.weight(1f))
-                TextButton(
+                AppTextButton(
                     text = t("修改"),
                     onClick = { clearError(); editingSlotIndex = idx; Haptics.tick(context) },
                 )
                 if (timeSlots.size > 1) {
-                    TextButton(
+                    AppTextButton(
                         text = t("移除"),
                         onClick = {
                             clearError()
@@ -151,7 +149,7 @@ fun RuleEditScreen(
         }
         // 23 点后不再回绕成 00:00：最后一个时段已到 23 点时禁用新增。
         val canAddSlot = (timeSlots.map { parseHour(it) }.maxOrNull() ?: -1) < 23
-        TextButton(
+        AppTextButton(
             text = t("＋ 添加时间段"),
             onClick = {
                 clearError()
@@ -184,7 +182,7 @@ fun RuleEditScreen(
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary
         )
         when (type) {
-            RuleType.ONCE -> TextButton(
+            RuleType.ONCE -> AppTextButton(
                 text = t("日期：") + "$onceDate  " + t("修改"),
                 onClick = { clearError(); Haptics.tick(context); dateTarget = "once"; showDate = true },
             )
@@ -206,11 +204,11 @@ fun RuleEditScreen(
                 }
             }
             RuleType.EVERY_N_DAYS -> {
-                TextButton(
+                AppTextButton(
                     text = t("每隔 ") + "$interval" + t(" 天（1=每天）") + "  " + t("修改"),
                     onClick = { clearError(); Haptics.tick(context); showInterval = true },
                 )
-                TextButton(
+                AppTextButton(
                     text = t("起始日期：") + "$startDate  " + t("修改"),
                     onClick = { clearError(); Haptics.tick(context); dateTarget = "start"; showDate = true },
                 )
@@ -234,7 +232,7 @@ fun RuleEditScreen(
 
         errorKey?.let { key -> Text(tFormat(key, errorArgs), color = MiuixTheme.colorScheme.error) }
         Row(modifier = Modifier.fillMaxWidth()) {
-            Button(onClick = {
+            AppButton(onClick = {
                 Haptics.tick(context)
                 clearError()
                 when {
@@ -311,7 +309,7 @@ fun RuleEditScreen(
             colors = ButtonDefaults.buttonColorsPrimary(),
         ) { Text(t("保存")) }
             Spacer(Modifier.padding(8.dp))
-            Button(onClick = { Haptics.tick(context); onCancel() }, modifier = Modifier.weight(1f)) { Text(t("取消")) }
+            AppButton(onClick = { Haptics.tick(context); onCancel() }, modifier = Modifier.weight(1f)) { Text(t("取消")) }
         }
     }
 

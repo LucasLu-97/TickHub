@@ -29,14 +29,12 @@ import com.luxxcas.tickhub.data.ScanSnapshot
 import com.luxxcas.tickhub.data.WorkflowItem
 import com.luxxcas.tickhub.util.Haptics
 import sh.calvin.reorderable.ReorderableItem
-import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.PullToRefresh
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTopAppBar
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
@@ -105,14 +103,14 @@ fun ReposScreen(vm: RepoViewModel) {
                 title = t("仓库纳管"),
                 actions = {
                     if (multiSelect) {
-                        TextButton(
+                        AppTextButton(
                             text = t("全选"),
                             onClick = {
                                 haptic()
                                 selectedRepoIds = if (selectedRepoIds.size == repos.size) emptySet() else repos.map { it.id }.toSet()
                             },
                         )
-                        TextButton(
+                        AppTextButton(
                             text = t("删除"),
                             onClick = {
                                 haptic()
@@ -120,7 +118,7 @@ fun ReposScreen(vm: RepoViewModel) {
                                 selectedRepoIds = emptySet(); multiSelect = false
                             },
                         )
-                        TextButton(
+                        AppTextButton(
                             text = t("取消"),
                             onClick = { haptic(); multiSelect = false; selectedRepoIds = emptySet() },
                         )
@@ -142,7 +140,7 @@ fun ReposScreen(vm: RepoViewModel) {
                             Spacer(Modifier.padding(8.dp))
                             Text(user ?: t("未登录"), style = MiuixTheme.textStyles.title4)
                         }
-                        Button(
+                        AppButton(
                             onClick = { haptic(); vm.scanRepos() },
                             enabled = !state.scanning,
                             modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
@@ -279,8 +277,9 @@ private fun RepoCardContent(
                         checked = selectedIds.contains(wf.id),
                         onCheckedChange = { onWorkflowToggle(wf.id, it); cardHaptic() },
                     )
+                    Spacer(Modifier.padding(horizontal = 6.dp))
                     Text(wf.name, style = MiuixTheme.textStyles.body2, modifier = Modifier.weight(1f))
-                    TextButton(
+                    AppTextButton(
                         text = t("立即触发"),
                         onClick = { onTriggerWorkflow(wf); cardHaptic() },
                     )

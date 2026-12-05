@@ -2,10 +2,12 @@ package com.luxxcas.tickhub.ui
 
 import com.luxxcas.tickhub.util.t
 
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -14,8 +16,10 @@ import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.dp
 import com.luxxcas.tickhub.util.Haptics
 import top.yukonga.miuix.kmp.basic.Button
+import top.yukonga.miuix.kmp.basic.ButtonColors
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Checkbox
+import top.yukonga.miuix.kmp.basic.CheckboxDefaults
 import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.SwitchDefaults
 import top.yukonga.miuix.kmp.basic.Text
@@ -65,7 +69,65 @@ fun AppCheckbox(
     Checkbox(
         state = if (checked) ToggleableState.On else ToggleableState.Off,
         onClick = { onCheckedChange(!checked) },
+        // Miuix defaults BOTH checkbox states to `secondary` (blue here);
+        // an unchecked box must read as neutral, not as a selected one.
+        colors = CheckboxDefaults.checkboxColors(
+            uncheckedBackgroundColor = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.35f),
+            uncheckedForegroundColor = MiuixTheme.colorScheme.surface,
+        ),
+        // Stock Checkbox is 26dp; scale visually to 20dp without breaking its
+        // fixed internal requiredSize and touch target.
+        modifier = modifier.graphicsLayer(scaleX = 0.78f, scaleY = 0.78f),
+    )
+}
+
+/**
+ * Compact Button for TickHub's dense utility screens: Miuix's stock 40dp
+ * height + 16dp inside padding made adjacent controls crowd each other.
+ * Call sites keep using the same `colors`/`modifier` API.
+ */
+@Composable
+fun AppButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    colors: ButtonColors = ButtonDefaults.buttonColors(),
+    content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit,
+) {
+    Button(
+        onClick = onClick,
         modifier = modifier,
+        enabled = enabled,
+        minWidth = 48.dp,
+        minHeight = 34.dp,
+        cornerRadius = 10.dp,
+        insideMargin = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+        colors = colors,
+        content = content,
+    )
+}
+
+/** Compact TextButton matching [AppButton]'s footprint. */
+@Composable
+fun AppTextButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    colors: top.yukonga.miuix.kmp.basic.TextButtonColors = ButtonDefaults.textButtonColors(),
+    textStyle: androidx.compose.ui.text.TextStyle? = null,
+) {
+    top.yukonga.miuix.kmp.basic.TextButton(
+        text = text,
+        onClick = onClick,
+        modifier = modifier,
+        enabled = enabled,
+        minWidth = 48.dp,
+        minHeight = 34.dp,
+        cornerRadius = 10.dp,
+        insideMargin = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+        colors = colors,
+        textStyle = textStyle,
     )
 }
 

@@ -18,7 +18,6 @@ import androidx.compose.ui.unit.dp
 import com.luxxcas.tickhub.domain.RuleEngine
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.theme.LocalDismissState
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.window.WindowDialog
@@ -29,12 +28,12 @@ import java.time.YearMonth
 private fun PickerActions(onConfirm: () -> Unit, onDismiss: () -> Unit) {
     val dismiss = LocalDismissState.current
     Row(modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
-        TextButton(
+        AppTextButton(
             text = t("取消"),
             onClick = { dismiss?.invoke(); onDismiss() },
             modifier = Modifier.weight(1f),
         )
-        TextButton(
+        AppTextButton(
             text = t("确定"),
             onClick = { dismiss?.invoke(); onConfirm() },
             colors = ButtonDefaults.textButtonColorsPrimary(),
