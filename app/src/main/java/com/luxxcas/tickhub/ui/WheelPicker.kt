@@ -20,6 +20,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -87,7 +88,7 @@ fun WheelPicker(
                 ) {
                     Text(
                         items[index],
-                        fontSize = androidx.compose.ui.unit.sp(fontSize),
+                        fontSize = fontSize.sp,
                         color = color,
                         textAlign = TextAlign.Center,
                         modifier = Modifier.semantics { stateDescription = items.getOrNull(index).orEmpty() }

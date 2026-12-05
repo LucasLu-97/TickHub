@@ -104,14 +104,17 @@ fun SettingsScreen(vm: SettingsViewModel, onOpenLogs: (() -> Unit)? = null) {
     val update = updateState
     // One-shot feedback: show a transient toast for up-to-date/failed checks,
     // then reset so the status does not stay pinned in the card.
+    // t() is @Composable, so resolve the strings outside the effect lambda.
+    val upToDateToast = t("已是最新版本")
+    val failedToast = t("检查更新失败，请稍后重试")
     LaunchedEffect(update) {
         when (update) {
             UpdateState.UpToDate -> {
-                Toast.makeText(context, t("已是最新版本"), Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, upToDateToast, Toast.LENGTH_SHORT).show()
                 vm.resetUpdateState()
             }
             UpdateState.Failed -> {
-                Toast.makeText(context, t("检查更新失败，请稍后重试"), Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, failedToast, Toast.LENGTH_SHORT).show()
                 vm.resetUpdateState()
             }
             is UpdateState.Available -> showReleaseNotes = true
