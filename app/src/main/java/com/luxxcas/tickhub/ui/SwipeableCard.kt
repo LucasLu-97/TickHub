@@ -11,11 +11,9 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.MaterialTheme
+import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.CardDefaults
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -61,7 +59,6 @@ fun SwipeableCard(
     val scope = rememberCoroutineScope()
     var revealed by remember { mutableStateOf(false) }
     var selectRevealed by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(12.dp)
 
     // select-all from outside: slide every card right into selected state
     LaunchedEffect(autoSelected) {
@@ -85,7 +82,7 @@ fun SwipeableCard(
                         .padding(start = 4.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    Checkbox(
+                    AppCheckbox(
                         checked = selected,
                         onCheckedChange = {
                             onSelect(it)
@@ -93,7 +90,7 @@ fun SwipeableCard(
                             revealed = false
                             com.luxxcas.tickhub.util.Haptics.tick(ctx)
                             scope.launch { offsetX.animateTo(if (it) selectWidthPx else 0f, spring(dampingRatio = 0.8f, stiffness = 420f)) }
-                        }
+                        },
                     )
                 }
             }
@@ -110,7 +107,7 @@ fun SwipeableCard(
                         },
                     contentAlignment = Alignment.Center
                 ) {
-                    DeleteLineIcon(tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(28.dp))
+                    DeleteLineIcon(tint = MiuixTheme.colorScheme.error, modifier = Modifier.size(28.dp))
                 }
             }
         }
@@ -161,9 +158,8 @@ fun SwipeableCard(
                         }
                     )
                 },
-            shape = shape,
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-            elevation = CardDefaults.cardElevation(defaultElevation = if (dragging) 8.dp else 0.dp)
+            cornerRadius = 12.dp,
+            colors = CardDefaults.defaultColors(color = MiuixTheme.colorScheme.surfaceContainer),
         ) {
             // drag handle lives on an inner element (as in the official demo), so it
             // doesn't fight the card's horizontal-swipe / tap pointer inputs

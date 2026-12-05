@@ -10,8 +10,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
@@ -23,6 +21,8 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
@@ -166,7 +166,7 @@ fun AvatarImage(url: String?, name: String, modifier: Modifier = Modifier) {
     }
 
     Box(
-        modifier = modifier.size(36.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer),
+        modifier = modifier.size(36.dp).clip(CircleShape).background(MiuixTheme.colorScheme.primaryContainer),
         contentAlignment = Alignment.Center
     ) {
         val imageBitmap = remember(state.value.bitmap) { state.value.bitmap?.asImageBitmap() }
@@ -180,8 +180,8 @@ fun AvatarImage(url: String?, name: String, modifier: Modifier = Modifier) {
         } else {
             Text(
                 name.take(1).uppercase(),
-                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                style = MaterialTheme.typography.titleMedium
+                color = MiuixTheme.colorScheme.onPrimaryContainer,
+                style = MiuixTheme.textStyles.title3
             )
         }
     }

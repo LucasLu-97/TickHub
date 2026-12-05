@@ -11,12 +11,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
+import top.yukonga.miuix.kmp.basic.IconButton
+import top.yukonga.miuix.kmp.basic.Scaffold
+import top.yukonga.miuix.kmp.basic.SmallTopAppBar
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.collectAsState
@@ -37,7 +38,6 @@ import com.luxxcas.tickhub.domain.RuleEngine
 import com.luxxcas.tickhub.util.Haptics
 import sh.calvin.reorderable.ReorderableItem
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RulesScreen(vm: RuleViewModel) {
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -117,51 +117,49 @@ fun RulesScreen(vm: RuleViewModel) {
     }
 
     confirmTrigger?.let { ruleToTrigger ->
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = { confirmTrigger = null },
-            title = { Text(t("确认立即触发")) },
-            text = { Text(t("将立即触发「") + ruleToTrigger.workflowNames.joinToString(t("、")).ifBlank { ruleToTrigger.workflowName } + t("」，确定继续？")) },
-            confirmButton = {
-                TextButton(onClick = { Haptics.tick(context); vm.triggerNow(ruleToTrigger); confirmTrigger = null }) { Text(t("确认触发")) }
-            },
-            dismissButton = { TextButton(onClick = { Haptics.tick(context); confirmTrigger = null }) { Text(t("取消")) } }
+        ConfirmDialog(
+            title = t("确认立即触发"),
+            text = t("将立即触发「") + ruleToTrigger.workflowNames.joinToString(t("、")).ifBlank { ruleToTrigger.workflowName } + t("」，确定继续？"),
+            confirmLabel = t("确认触发"),
+            onConfirm = { Haptics.tick(context); vm.triggerNow(ruleToTrigger); confirmTrigger = null },
+            onDismiss = { Haptics.tick(context); confirmTrigger = null },
         )
     }
 
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = MiuixTheme.colorScheme.background,
         topBar = {
-            androidx.compose.material3.TopAppBar(
-                colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
-                    scrolledContainerColor = MaterialTheme.colorScheme.background
-                ),
-                title = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(t("触发规则"))
-                        if (showExec && running.isNotEmpty()) {
-                            Spacer(Modifier.padding(6.dp))
-                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                        }
-                    }
-                },
+            SmallTopAppBar(
+                color = MiuixTheme.colorScheme.background,
+                title = t("触发规则"),
                 actions = {
                     if (multiSelect) {
-                        TextButton(onClick = {
-                            Haptics.tick(context)
-                            selectedIds = if (selectedIds.size == rules.size) emptySet() else rules.map { it.id }.toSet()
-                        }) { Text(t("全选")) }
-                        TextButton(onClick = {
-                            Haptics.tick(context)
-                            selectedIds.forEach { vm.deleteRule(it) }
-                            selectedIds = emptySet(); multiSelect = false
-                        }) { Text(t("删除")) }
-                        TextButton(onClick = { Haptics.tick(context); multiSelect = false; selectedIds = emptySet() }) { Text(t("取消")) }
+                        TextButton(
+                            text = t("全选"),
+                            onClick = {
+                                Haptics.tick(context)
+                                selectedIds = if (selectedIds.size == rules.size) emptySet() else rules.map { it.id }.toSet()
+                            },
+                        )
+                        TextButton(
+                            text = t("删除"),
+                            onClick = {
+                                Haptics.tick(context)
+                                selectedIds.forEach { vm.deleteRule(it) }
+                                selectedIds = emptySet(); multiSelect = false
+                            },
+                        )
+                        TextButton(
+                            text = t("取消"),
+                            onClick = { Haptics.tick(context); multiSelect = false; selectedIds = emptySet() },
+                        )
                     } else {
                         val newRuleLabel = t("新建规则")
-                        androidx.compose.material3.IconButton(onClick = { Haptics.tick(context); creating = true }, enabled = selectedWorkflows.isNotEmpty(), modifier = androidx.compose.ui.Modifier.semantics { contentDescription = newRuleLabel }) {
-                            Text("＋", style = MaterialTheme.typography.titleLarge)
-                        }
+                        IconButton(
+                            onClick = { Haptics.tick(context); creating = true },
+                            enabled = selectedWorkflows.isNotEmpty(),
+                            modifier = androidx.compose.ui.Modifier.semantics { contentDescription = newRuleLabel },
+                        ) { Text("＋", style = MiuixTheme.textStyles.title2) }
                     }
                 }
             )
@@ -170,11 +168,11 @@ fun RulesScreen(vm: RuleViewModel) {
         Column(modifier = Modifier.fillMaxSize().padding(pad).padding(horizontal = 16.dp)) {
         if (selectedWorkflows.isEmpty()) {
             Spacer(Modifier.height(16.dp))
-            Text(t("请先在「仓库」页勾选要纳管的工作流，再来创建规则。"), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(t("请先在「仓库」页勾选要纳管的工作流，再来创建规则。"), color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
         } else if (rules.isEmpty()) {
             // 已勾选工作流但还没有规则时给出明确空态，避免页面看起来坏了
             Spacer(Modifier.height(16.dp))
-            Text(t("还没有规则，点击右上角 ＋ 新建规则。"), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(t("还没有规则，点击右上角 ＋ 新建规则。"), color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
         }
         Spacer(Modifier.height(12.dp))
 
@@ -187,8 +185,8 @@ fun RulesScreen(vm: RuleViewModel) {
             groups.forEach { (_, groupRules) ->
                 Text(
                     groupNameOf(groupRules.first()),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MiuixTheme.textStyles.footnote2,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     modifier = Modifier.padding(top = 12.dp, bottom = 4.dp)
                 )
                 RuleGroupList(
@@ -231,54 +229,54 @@ private fun RuleCardContent(rule: Rule, onToggle: (Boolean) -> Unit, onEdit: () 
     val context = androidx.compose.ui.platform.LocalContext.current
     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
         val names = rule.workflowNames.ifEmpty { listOf(rule.workflowName.ifBlank { t("工作流 #") + "${rule.workflowId}" }) }
-        Text(names.joinToString(t("、")), style = MaterialTheme.typography.titleSmall)
+        Text(names.joinToString(t("、")), style = MiuixTheme.textStyles.subtitle)
         Spacer(Modifier.height(6.dp))
         val timeText = rule.timeSlots.ifEmpty { listOf(String.format("%02d:%02d", rule.hour, rule.minute)) }.joinToString(t("、"))
         val cycleText = when (rule.type) {
             RuleType.EVERY_N_DAYS -> t("每隔 ") + "${rule.intervalDays}" + t(" 天")
             else -> t(RULE_TYPE_LABELS[rule.type] ?: rule.type.name)
         }
-        Text("$cycleText · $timeText", style = MaterialTheme.typography.bodyMedium)
+        Text("$cycleText · $timeText", style = MiuixTheme.textStyles.body2)
         rule.effectiveFireAt?.let {
             val next = RuleEngine.fromEpochMillis(it)
             Text(
                 t("下次：") + "${RuleEngine.formatDate(next.toLocalDate())} ${String.format("%02d:%02d", next.hour, next.minute)}",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.primary
+                style = MiuixTheme.textStyles.footnote2,
+                color = MiuixTheme.colorScheme.primary
             )
         } ?: rule.nextFireAt?.let {
             val next = RuleEngine.fromEpochMillis(it)
             Text(
                 t("下次：") + "${RuleEngine.formatDate(next.toLocalDate())} ${String.format("%02d:%02d", next.hour, next.minute)}",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.primary
+                style = MiuixTheme.textStyles.footnote2,
+                color = MiuixTheme.colorScheme.primary
             )
         } ?: run {
             // Legal-holiday rules can have no next date when calendar data is unavailable.
             if (rule.type == RuleType.LEGAL_HOLIDAY || rule.type == RuleType.LEGAL_WORKDAY) {
                 Text(
                     t("节假日数据未就绪，请在设置开启「中国法定节假日」"),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.error
+                    style = MiuixTheme.textStyles.footnote2,
+                    color = MiuixTheme.colorScheme.error
                 )
             }
         }
         Spacer(Modifier.height(4.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            MiuixSwitch(
+            AppSwitch(
                 checked = rule.status == RuleStatus.ENABLED,
                 onCheckedChange = onToggle,
                 modifier = Modifier.padding(end = 8.dp),
                 description = t("启用")
             )
-            Text(t("启用"), style = MaterialTheme.typography.labelMedium)
+            Text(t("启用"), style = MiuixTheme.textStyles.footnote1)
             if (runningStart != null) {
                 Spacer(Modifier.padding(4.dp))
                 RunningIndicator(startAt = runningStart)
             }
             Spacer(Modifier.weight(1f))
-            TextButton(onClick = onTriggerNow) { Text(t("立即触发")) }
-            TextButton(onClick = onEdit) { Text(t("编辑")) }
+            TextButton(text = t("立即触发"), onClick = onTriggerNow)
+            TextButton(text = t("编辑"), onClick = onEdit)
         }
     }
 }

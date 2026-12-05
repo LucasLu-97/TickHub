@@ -245,5 +245,17 @@ object L10n {
         "授权地址：" to "Authorization URL: ",
         "重要提醒" to "Important alerts",
         "登录失效或执行失败等重要提醒" to "Important alerts such as sign-in expiry or failed runs",
+        // ---- About / updates ----
+        "关于" to "About",
+        "当前版本" to "Current version",
+        "检查更新" to "Check for updates",
+        "正在检查更新…" to "Checking for updates…",
+        "已是最新版本" to "You are up to date",
+        "检查更新失败，请稍后重试" to "Update check failed. Please try again later.",
+        "发现新版本" to "New version available",
+        "查看更新日志" to "View release notes",
+        "项目地址" to "Project home",
+        "在浏览器打开" to "Open in browser",
+        "切换主题" to "Switch theme",
     )
 }

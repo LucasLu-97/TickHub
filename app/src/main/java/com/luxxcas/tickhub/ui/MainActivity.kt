@@ -15,12 +15,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.size
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -33,12 +27,17 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.res.vectorResource
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.luxxcas.tickhub.R
 import com.luxxcas.tickhub.ui.theme.TickHubTheme
+import top.yukonga.miuix.kmp.basic.NavigationBar
+import top.yukonga.miuix.kmp.basic.NavigationBarDefaults
+import top.yukonga.miuix.kmp.basic.NavigationBarItem
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 class MainActivity : ComponentActivity() {
 
@@ -78,8 +77,7 @@ private fun TickHubApp() {
         else -> androidx.compose.foundation.isSystemInDarkTheme()
     }
 
-    // 应用内切换主题后同步状态栏/导航栏图标颜色：
-    // 浅色主题用深色图标，深色主题用浅色图标。
+    // 应用内切换主题后同步状态栏/导航栏图标颜色。
     DisposableEffect(darkTheme) {
         (context as? android.app.Activity)?.window?.let { window ->
             val controller = WindowCompat.getInsetsController(window, window.decorView)
@@ -96,22 +94,16 @@ private fun TickHubApp() {
         val startupDone = remember { mutableStateOf(false) }
         LaunchedEffect(loginState.isLoggedIn) {
             if (!loginState.isLoggedIn) {
-                // Reset on logout so a different account re-runs alarm setup.
                 startupDone.value = false
                 return@LaunchedEffect
             }
             if (!startupDone.value) {
                 startupDone.value = true
-                // Serialized: timezone resync -> alarms -> catch-up. Holiday fetch
-                // only on opt-in toggle or once per year (Dec 17 + catch-up fallback).
                 settingsVm.onAppReady()
                 settingsVm.maybeAnnualHolidayRefresh()
             }
         }
 
-        // Detect timezone / system-time changes that happen while the app is
-        // foregrounded (flight mode, manual clock change, travel). onAppReady is
-        // idempotent: timezone resync -> alarms -> catch-up.
         LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
             if (loginState.isLoggedIn) settingsVm.onAppReady()
         }
@@ -121,9 +113,7 @@ private fun TickHubApp() {
             return@TickHubTheme
         }
 
-        // Single-layer structure: grey root, full-screen content, floating translucent tab bar.
-        // (A nested Scaffold here used to paint a white surface over status bar / tab area.)
-        Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        Box(modifier = Modifier.fillMaxSize().background(MiuixTheme.colorScheme.background)) {
             when (tab) {
                 0 -> ReposScreen(repoVm)
                 1 -> RulesScreen(ruleVm)
@@ -134,44 +124,34 @@ private fun TickHubApp() {
             if (showLogs) {
                 LogScreen(onBack = { showLogs = false })
             } else {
-                // Bottom bar: white surface extends all the way down over the gesture strip,
-                // with a hairline divider so white cards don't merge into the bar.
-                androidx.compose.foundation.layout.Box(
+                Box(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.surface)
-                        .navigationBarsPadding()
+                        .background(MiuixTheme.colorScheme.surface)
                 ) {
-                    androidx.compose.foundation.layout.Column {
-                        androidx.compose.material3.HorizontalDivider(
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                            thickness = 1.dp
+                    NavigationBar(color = MiuixTheme.colorScheme.surface) {
+                        val labels = listOf(t("仓库"), t("规则"), t("历史"), t("设置"))
+                        val icons = listOf(
+                            R.drawable.ic_folder_outlined,
+                            R.drawable.ic_alarm_outlined,
+                            R.drawable.ic_history_outlined,
+                            R.drawable.ic_settings_outlined,
                         )
-                        NavigationBar(
-                            windowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0),
-                            containerColor = MaterialTheme.colorScheme.surface,
-                            tonalElevation = 0.dp
-                        ) {
-                            val items = listOf(t("仓库"), t("规则"), t("历史"), t("设置"))
-                            items.forEachIndexed { index, label ->
-                                NavigationBarItem(
-                                    selected = tab == index,
-                                    onClick = {
-                                        tab = index
-                                        com.luxxcas.tickhub.util.Haptics.tick(context)
-                                    },
-                                    icon = {
-                                        TabIcon(
-                                            index = index,
-                                            color = if (tab == index) MaterialTheme.colorScheme.primary
-                                                    else MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.size(24.dp)
-                                        )
-                                    },
-                                    label = { Text(label, style = MaterialTheme.typography.labelSmall) }
-                                )
-                            }
+                        val itemColors = NavigationBarDefaults.navigationBarItemColors(
+                            selectedContentColor = MiuixTheme.colorScheme.primary,
+                        )
+                        labels.forEachIndexed { index, label ->
+                            NavigationBarItem(
+                                selected = tab == index,
+                                onClick = {
+                                    tab = index
+                                    com.luxxcas.tickhub.util.Haptics.tick(context)
+                                },
+                                icon = vectorResource(icons[index]),
+                                label = label,
+                                colors = itemColors,
+                            )
                         }
                     }
                 }

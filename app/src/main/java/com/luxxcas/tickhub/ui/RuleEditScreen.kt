@@ -13,12 +13,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import top.yukonga.miuix.kmp.basic.Button
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -90,35 +89,36 @@ fun RuleEditScreen(
     fun repoLabel(id: Long) = (repoNames[id] ?: "${t("仓库 ")}$id").split("/").lastOrNull() ?: "${t("仓库 ")}$id"
 
     Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp).padding(top = 40.dp, bottom = 120.dp)) {
-        Text(if (existing == null) t("新建触发规则") else t("编辑触发规则"), style = MaterialTheme.typography.titleLarge)
+        Text(if (existing == null) t("新建触发规则") else t("编辑触发规则"), style = MiuixTheme.textStyles.title2)
         Spacer(Modifier.height(16.dp))
 
-        Text(t("① 选择仓库（点开后勾选工作流，可多选）"), style = MaterialTheme.typography.titleSmall)
+        Text(t("① 选择仓库（点开后勾选工作流，可多选）"), style = MiuixTheme.textStyles.title4)
         Spacer(Modifier.height(8.dp))
         if (grouped.isEmpty()) {
-            Text(t("还没有纳管的工作流。请先在「仓库」页勾选工作流。"), color = MaterialTheme.colorScheme.error)
+            Text(t("还没有纳管的工作流。请先在「仓库」页勾选工作流。"), color = MiuixTheme.colorScheme.error)
         }
         grouped.forEach { (repoId, wfs) ->
-            TextButton(onClick = {
-                clearError()
-                expandedRepo = if (expandedRepo == repoId) null else repoId
-                Haptics.tick(context)
-            }) {
-                Text("${repoLabel(repoId)}  (${wfs.size})  ${if (expandedRepo == repoId) "▾" else "▸"}")
-            }
+            TextButton(
+                text = "${repoLabel(repoId)}  (${wfs.size})  ${if (expandedRepo == repoId) "▾" else "▸"}",
+                onClick = {
+                    clearError()
+                    expandedRepo = if (expandedRepo == repoId) null else repoId
+                    Haptics.tick(context)
+                },
+            )
             if (expandedRepo == repoId) {
                 wfs.chunked(3).forEach { row ->
                     Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
                         row.forEach { wf ->
-                            FilterChip(
+                            ChoiceChip(
+                                text = wf.name,
                                 selected = selectedIds.contains(wf.id),
                                 onClick = {
                                     clearError()
                                     selectedIds = if (selectedIds.contains(wf.id)) selectedIds - wf.id else selectedIds + wf.id
                                     Haptics.tick(context)
                                 },
-                                label = { Text(wf.name, maxLines = 1) },
-                                modifier = Modifier.weight(1f).padding(end = 4.dp)
+                                modifier = Modifier.weight(1f).padding(end = 4.dp),
                             )
                         }
                         repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
@@ -128,92 +128,111 @@ fun RuleEditScreen(
         }
         Spacer(Modifier.height(16.dp))
 
-        Text(t("② 触发时间（可添加多个时段）"), style = MaterialTheme.typography.titleSmall)
+        Text(t("② 触发时间（可添加多个时段）"), style = MiuixTheme.textStyles.title4)
         Spacer(Modifier.height(8.dp))
         timeSlots.forEachIndexed { idx, slot ->
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 2.dp)) {
-                Text(t("时间") + " ${idx + 1}: $slot", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-                TextButton(onClick = { clearError(); editingSlotIndex = idx; Haptics.tick(context) }) { Text(t("修改")) }
+                Text(t("时间") + " ${idx + 1}: $slot", style = MiuixTheme.textStyles.body1, modifier = Modifier.weight(1f))
+                TextButton(
+                    text = t("修改"),
+                    onClick = { clearError(); editingSlotIndex = idx; Haptics.tick(context) },
+                )
                 if (timeSlots.size > 1) {
-                    TextButton(onClick = {
-                        clearError()
-                        Haptics.tick(context)
-                        timeSlots = timeSlots.filterIndexed { i, _ -> i != idx }.distinct().sorted()
-                    }) { Text(t("移除")) }
+                    TextButton(
+                        text = t("移除"),
+                        onClick = {
+                            clearError()
+                            Haptics.tick(context)
+                            timeSlots = timeSlots.filterIndexed { i, _ -> i != idx }.distinct().sorted()
+                        },
+                    )
                 }
             }
         }
         // 23 点后不再回绕成 00:00：最后一个时段已到 23 点时禁用新增。
         val canAddSlot = (timeSlots.map { parseHour(it) }.maxOrNull() ?: -1) < 23
-        TextButton(onClick = {
-            clearError()
-            val nextHour = (timeSlots.map { parseHour(it) }.maxOrNull() ?: -1) + 1
-            if (nextHour in 0..23) {
-                timeSlots = (timeSlots + "${nextHour.toString().padStart(2, '0')}:00").distinct().sorted()
-            }
-            Haptics.tick(context)
-        }, enabled = canAddSlot) { Text(t("＋ 添加时间段")) }
+        TextButton(
+            text = t("＋ 添加时间段"),
+            onClick = {
+                clearError()
+                val nextHour = (timeSlots.map { parseHour(it) }.maxOrNull() ?: -1) + 1
+                if (nextHour in 0..23) {
+                    timeSlots = (timeSlots + "${nextHour.toString().padStart(2, '0')}:00").distinct().sorted()
+                }
+                Haptics.tick(context)
+            },
+            enabled = canAddSlot,
+        )
         Spacer(Modifier.height(16.dp))
 
-        Text(t("③ 重复周期"), style = MaterialTheme.typography.titleSmall)
+        Text(t("③ 重复周期"), style = MiuixTheme.textStyles.title4)
         Spacer(Modifier.height(8.dp))
         // FlowRow: chips size to their own text and wrap only when needed,
         // so long translations never get squeezed into two-line chips.
         FlowRow(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
             RuleType.entries.filter { it != RuleType.WEEKDAYS }.forEach { tp ->
-                FilterChip(
+                ChoiceChip(
+                    text = t(RULE_TYPE_LABELS[tp] ?: tp.name),
                     selected = type == tp,
                     onClick = { clearError(); type = tp; Haptics.tick(context) },
-                    label = { Text(t(RULE_TYPE_LABELS[tp] ?: tp.name), maxLines = 1) }
                 )
             }
         }
         Text(
             t("法定工作日/节假日仅中国用户可用：请先在设置开启「中国法定节假日」。非中国地区不支持此周期。"),
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            style = MiuixTheme.textStyles.footnote2,
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary
         )
         when (type) {
-            RuleType.ONCE -> TextButton(onClick = { clearError(); Haptics.tick(context); dateTarget = "once"; showDate = true }) { Text(t("日期：") + "$onceDate  " + t("修改")) }
+            RuleType.ONCE -> TextButton(
+                text = t("日期：") + "$onceDate  " + t("修改"),
+                onClick = { clearError(); Haptics.tick(context); dateTarget = "once"; showDate = true },
+            )
             RuleType.WEEKLY -> {
-                Text(t("选择星期（可多选）"), style = MaterialTheme.typography.labelLarge)
+                Text(t("选择星期（可多选）"), style = MiuixTheme.textStyles.subtitle)
                 Row(modifier = Modifier.fillMaxWidth()) {
                     (1..7).forEach { d ->
-                        FilterChip(
+                        ChoiceChip(
+                            text = t(WEEKDAY_LABELS[d] ?: d.toString()),
                             selected = selectedDays.contains(d),
                             onClick = {
                                 clearError()
                                 selectedDays = if (selectedDays.contains(d)) selectedDays - d else selectedDays + d
                                 Haptics.tick(context)
                             },
-                            label = { Text(t(WEEKDAY_LABELS[d] ?: d.toString())) },
-                            modifier = Modifier.weight(1f).padding(end = 2.dp)
+                            modifier = Modifier.weight(1f).padding(end = 2.dp),
                         )
                     }
                 }
             }
             RuleType.EVERY_N_DAYS -> {
-                TextButton(onClick = { clearError(); Haptics.tick(context); showInterval = true }) { Text(t("每隔 ") + "$interval" + t(" 天（1=每天）") + "  " + t("修改")) }
-                TextButton(onClick = { clearError(); Haptics.tick(context); dateTarget = "start"; showDate = true }) { Text(t("起始日期：") + "$startDate  " + t("修改")) }
+                TextButton(
+                    text = t("每隔 ") + "$interval" + t(" 天（1=每天）") + "  " + t("修改"),
+                    onClick = { clearError(); Haptics.tick(context); showInterval = true },
+                )
+                TextButton(
+                    text = t("起始日期：") + "$startDate  " + t("修改"),
+                    onClick = { clearError(); Haptics.tick(context); dateTarget = "start"; showDate = true },
+                )
             }
             else -> Unit
         }
         Spacer(Modifier.height(16.dp))
 
-        Text(t("④ 随机漂移（规避签到规律检测）"), style = MaterialTheme.typography.titleSmall)
+        Text(t("④ 随机漂移（规避签到规律检测）"), style = MiuixTheme.textStyles.title4)
         Spacer(Modifier.height(8.dp))
         FlowRow(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
             listOf(0, 10, 30, 60).forEach { d ->
-                FilterChip(
+                ChoiceChip(
+                    text = if (d == 0) t("不漂移") else "$d" + t("分"),
                     selected = driftMinutes == d,
                     onClick = { clearError(); driftMinutes = d; Haptics.tick(context) },
-                    label = { Text(if (d == 0) t("不漂移") else "$d" + t("分"), maxLines = 1) }
                 )
             }
         }
         Spacer(Modifier.height(24.dp))
 
-        errorKey?.let { key -> Text(tFormat(key, errorArgs), color = MaterialTheme.colorScheme.error) }
+        errorKey?.let { key -> Text(tFormat(key, errorArgs), color = MiuixTheme.colorScheme.error) }
         Row(modifier = Modifier.fillMaxWidth()) {
             Button(onClick = {
                 Haptics.tick(context)
@@ -287,9 +306,12 @@ fun RuleEditScreen(
                         }
                     }
                 }
-            }, modifier = Modifier.weight(1f)) { Text(t("保存")) }
+            },
+            modifier = Modifier.weight(1f),
+            colors = ButtonDefaults.buttonColorsPrimary(),
+        ) { Text(t("保存")) }
             Spacer(Modifier.padding(8.dp))
-            OutlinedButton(onClick = { Haptics.tick(context); onCancel() }, modifier = Modifier.weight(1f)) { Text(t("取消")) }
+            Button(onClick = { Haptics.tick(context); onCancel() }, modifier = Modifier.weight(1f)) { Text(t("取消")) }
         }
     }
 

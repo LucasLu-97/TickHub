@@ -13,16 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.Button
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.collectAsState
@@ -39,8 +29,16 @@ import com.luxxcas.tickhub.data.ScanSnapshot
 import com.luxxcas.tickhub.data.WorkflowItem
 import com.luxxcas.tickhub.util.Haptics
 import sh.calvin.reorderable.ReorderableItem
+import top.yukonga.miuix.kmp.basic.Button
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
+import top.yukonga.miuix.kmp.basic.PullToRefresh
+import top.yukonga.miuix.kmp.basic.Scaffold
+import top.yukonga.miuix.kmp.basic.SmallTopAppBar
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ReposScreen(vm: RepoViewModel) {
     val context = LocalContext.current
@@ -57,10 +55,7 @@ fun ReposScreen(vm: RepoViewModel) {
     var confirmWf by remember { mutableStateOf<Pair<String, WorkflowItem>?>(null) }
     val orders by vm.orders.collectAsState()
     val savedOrder = orders["repos"] ?: emptyList()
-    // 本地拖拽顺序只在 DataStore 回写前临时覆盖；savedOrder 一变 remember
-    // 自动失效，不再用 LaunchedEffect 把 Flow 数据镜像进 mutableState。
     var localOrder by remember(savedOrder) { mutableStateOf<List<String>?>(null) }
-    // rebuild ordered list from data source + saved order; source-of-truth stays in VM cache
     val repos by remember(snapshot.repos, savedOrder) {
         derivedStateOf {
             val ordered = vm.applyOrder(snapshot.repos, savedOrder) { it.id.toString() }
@@ -74,7 +69,6 @@ fun ReposScreen(vm: RepoViewModel) {
     }
     val lazyListState = androidx.compose.foundation.lazy.rememberLazyListState()
     val reorderState = sh.calvin.reorderable.rememberReorderableLazyListState(lazyListState) { from, to ->
-        // header 占据 index 0；拖到 header 上时 to.index - 1 = -1 会崩溃，直接跳过
         if (to.index != 0 && from.index != 0 && repos.isNotEmpty()) {
             val source = (from.index - 1).coerceIn(0, repos.lastIndex)
             val target = (to.index - 1).coerceIn(0, repos.lastIndex)
@@ -83,72 +77,76 @@ fun ReposScreen(vm: RepoViewModel) {
                     add(target, removeAt(source))
                 }.map { it.id.toString() }
                 localOrder = newIds
-                haptic() // tick as the dragged card passes another card
+                haptic()
                 vm.saveOrder("repos", newIds)
             }
         }
     }
 
     confirmWf?.let { (fullName, wf) ->
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = { confirmWf = null },
-            title = { Text(t("确认立即触发")) },
-            text = { Text(t("将立即触发工作流「") + wf.name + t("」，确定继续？")) },
-            confirmButton = {
-                TextButton(onClick = {
-                    haptic()
-                    vm.triggerWorkflowNow(fullName, wf.id, wf.name)
-                    confirmWf = null
-                }) { Text(t("确认触发")) }
+        ConfirmDialog(
+            title = t("确认立即触发"),
+            text = t("将立即触发工作流「") + wf.name + t("」，确定继续？"),
+            confirmLabel = t("确认触发"),
+            onConfirm = {
+                haptic()
+                vm.triggerWorkflowNow(fullName, wf.id, wf.name)
+                confirmWf = null
             },
-            dismissButton = { TextButton(onClick = { haptic(); confirmWf = null }) { Text(t("取消")) } }
+            onDismiss = { confirmWf = null },
         )
     }
 
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = MiuixTheme.colorScheme.background,
         topBar = {
-            TopAppBar(
-                colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
-                    scrolledContainerColor = MaterialTheme.colorScheme.background
-                ),
-                title = {
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 14.dp)) {
-                        AvatarImage(url = avatar, name = user ?: "?")
-                        Spacer(Modifier.padding(8.dp))
-                        Text(user ?: t("未登录"), style = MaterialTheme.typography.titleMedium)
-                    }
-                },
+            SmallTopAppBar(
+                color = MiuixTheme.colorScheme.background,
+                title = user ?: t("未登录"),
                 actions = {
                     if (multiSelect) {
-                        TextButton(onClick = {
-                            haptic()
-                            selectedRepoIds = if (selectedRepoIds.size == repos.size) emptySet() else repos.map { it.id }.toSet()
-                        }) { Text(t("全选")) }
-                        TextButton(onClick = {
-                            haptic()
-                            selectedRepoIds.forEach { vm.removeRepo(it) }
-                            selectedRepoIds = emptySet(); multiSelect = false
-                        }) { Text(t("删除")) }
-                        TextButton(onClick = { haptic(); multiSelect = false; selectedRepoIds = emptySet() }) { Text(t("取消")) }
+                        TextButton(
+                            text = t("全选"),
+                            onClick = {
+                                haptic()
+                                selectedRepoIds = if (selectedRepoIds.size == repos.size) emptySet() else repos.map { it.id }.toSet()
+                            },
+                        )
+                        TextButton(
+                            text = t("删除"),
+                            onClick = {
+                                haptic()
+                                selectedRepoIds.forEach { vm.removeRepo(it) }
+                                selectedRepoIds = emptySet(); multiSelect = false
+                            },
+                        )
+                        TextButton(
+                            text = t("取消"),
+                            onClick = { haptic(); multiSelect = false; selectedRepoIds = emptySet() },
+                        )
                     }
-                }
+                },
             )
-        }
+        },
     ) { padding ->
         Column(modifier = Modifier.fillMaxSize().padding(padding).padding(horizontal = 12.dp)) {
-            PullToRefreshBox(isRefreshing = refreshing, onRefresh = { haptic(); vm.refreshProfile() }) {
+            PullToRefresh(isRefreshing = refreshing, onRefresh = { haptic(); vm.refreshProfile() }) {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
                     state = lazyListState,
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 88.dp)
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 88.dp),
                 ) {
                     item {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 14.dp)) {
+                            AvatarImage(url = avatar, name = user ?: "?")
+                            Spacer(Modifier.padding(8.dp))
+                            Text(user ?: t("未登录"), style = MiuixTheme.textStyles.title4)
+                        }
                         Button(
                             onClick = { haptic(); vm.scanRepos() },
                             enabled = !state.scanning,
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                            colors = ButtonDefaults.buttonColorsPrimary(),
                         ) {
                             Text(t("扫描仓库与工作流"))
                             if (state.scanning) {
@@ -156,15 +154,39 @@ fun ReposScreen(vm: RepoViewModel) {
                                 CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                             }
                         }
-                        state.message?.let { Text(t(it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                        state.messageKey?.let { k -> Text(tFormat(k, state.messageArgs), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                        state.errorKey?.let { Text(tFormat(it, state.errorArgs), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
-                            ?: state.error?.let { Text(t(it), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
+                        state.message?.let {
+                            Text(
+                                t(it),
+                                style = MiuixTheme.textStyles.footnote1,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            )
+                        }
+                        state.messageKey?.let { k ->
+                            Text(
+                                tFormat(k, state.messageArgs),
+                                style = MiuixTheme.textStyles.footnote1,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            )
+                        }
+                        state.errorKey?.let {
+                            Text(
+                                tFormat(it, state.errorArgs),
+                                style = MiuixTheme.textStyles.body2,
+                                color = MiuixTheme.colorScheme.error,
+                            )
+                        } ?: state.error?.let {
+                            Text(
+                                t(it),
+                                style = MiuixTheme.textStyles.body2,
+                                color = MiuixTheme.colorScheme.error,
+                            )
+                        }
                         Text(
-                            t("已纳管 ") + "${snapshot.workflows.count { it.selected }}" + t(" 个工作流 / ") + "${snapshot.repos.size}" + t(" 个仓库（下拉可刷新头像与纳管项）"),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(vertical = 6.dp)
+                            t("已纳管 ") + "${snapshot.workflows.count { it.selected }}" + t(" 个工作流 / ") +
+                                "${snapshot.repos.size}" + t(" 个仓库（下拉可刷新头像与纳管项）"),
+                            style = MiuixTheme.textStyles.footnote2,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            modifier = Modifier.padding(vertical = 6.dp),
                         )
                     }
                     items(repos, key = { it.id }) { repo ->
@@ -191,7 +213,7 @@ fun ReposScreen(vm: RepoViewModel) {
                                 dragHandle = with(this) {
                                     Modifier.longPressDraggableHandle(
                                         onDragStarted = { haptic() },
-                                        onDragStopped = { haptic() }
+                                        onDragStopped = { haptic() },
                                     )
                                 },
                                 content = {
@@ -204,9 +226,9 @@ fun ReposScreen(vm: RepoViewModel) {
                                         selectedIds = wfs.filter { it.selected }.map { it.id }.toSet(),
                                         onManagedChange = { vm.toggleManaged(repo.id, it) },
                                         onWorkflowToggle = { id, checked -> vm.toggleWorkflow(id, checked) },
-                                        onTriggerWorkflow = { wf -> confirmWf = repo.fullName to wf }
+                                        onTriggerWorkflow = { wf -> confirmWf = repo.fullName to wf },
                                     )
-                                }
+                                },
                             )
                         }
                     }
@@ -226,35 +248,42 @@ private fun RepoCardContent(
     selectedIds: Set<Long>,
     onManagedChange: (Boolean) -> Unit,
     onWorkflowToggle: (Long, Boolean) -> Unit,
-    onTriggerWorkflow: (WorkflowItem) -> Unit
+    onTriggerWorkflow: (WorkflowItem) -> Unit,
 ) {
     val ctx = LocalContext.current
     fun cardHaptic() = Haptics.tick(ctx)
     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 18.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(modifier = Modifier.weight(1f)) {
-                Text(repoName, style = MaterialTheme.typography.titleSmall)
+                Text(repoName, style = MiuixTheme.textStyles.subtitle)
                 Text(
                     "${if (private) t("私有") else t("公开")} · ${selectedIds.size}/${workflows.size}" + t(" 工作流"),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    style = MiuixTheme.textStyles.footnote2,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )
             }
             Spacer(Modifier.padding(12.dp))
-            Text(t("纳管"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(t("纳管"), style = MiuixTheme.textStyles.footnote2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
             Spacer(Modifier.padding(4.dp))
-            MiuixSwitch(checked = managed, onCheckedChange = { cardHaptic(); onManagedChange(it) }, description = t("纳管"))
+            AppSwitch(
+                checked = managed,
+                onCheckedChange = { cardHaptic(); onManagedChange(it) },
+                description = t("纳管"),
+            )
         }
         if (expanded) {
             Spacer(Modifier.height(8.dp))
             workflows.forEach { wf ->
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 2.dp)) {
-                    Checkbox(
+                    AppCheckbox(
                         checked = selectedIds.contains(wf.id),
-                        onCheckedChange = { onWorkflowToggle(wf.id, it); cardHaptic() }
+                        onCheckedChange = { onWorkflowToggle(wf.id, it); cardHaptic() },
                     )
-                    Text(wf.name, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                    TextButton(onClick = { onTriggerWorkflow(wf); cardHaptic() }) { Text(t("立即触发")) }
+                    Text(wf.name, style = MiuixTheme.textStyles.body2, modifier = Modifier.weight(1f))
+                    TextButton(
+                        text = t("立即触发"),
+                        onClick = { onTriggerWorkflow(wf); cardHaptic() },
+                    )
                 }
             }
         }

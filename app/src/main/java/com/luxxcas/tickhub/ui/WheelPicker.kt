@@ -9,8 +9,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
@@ -24,6 +22,8 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlin.math.abs
 
@@ -71,7 +71,7 @@ fun WheelPicker(
                 .align(Alignment.Center)
                 .fillMaxWidth()
                 .height(rowHeight)
-                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.10f))
+                .background(MiuixTheme.colorScheme.primary.copy(alpha = 0.10f))
         )
         LazyColumn(
             state = listState,
@@ -89,7 +89,7 @@ fun WheelPicker(
                 ) {
                     Text(
                         items[index],
-                        style = MaterialTheme.typography.bodyLarge,
+                        style = MiuixTheme.textStyles.body1,
                         textAlign = TextAlign.Center,
                         modifier = Modifier
                             .graphicsLayer(scaleX = scale, scaleY = scale, alpha = alpha)

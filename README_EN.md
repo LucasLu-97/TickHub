@@ -49,7 +49,7 @@ Check all workflow files in this GitHub repository, disable on.schedule (includi
 
 Download the latest APK from [Releases](https://github.com/luxxcas/TickHub/releases). Android 8.0 or newer is required.
 
-> The current 1.0.11 build was re-signed and cannot overwrite an older install. Uninstall the old version before installing this one. Uninstalling clears local rules and sign-in state.
+> 1.0.11 changed the signing key: uninstall 1.0.10 or older before installing. Versions from 1.0.11 onward can upgrade in place. Uninstalling clears local rules and sign-in state.
 
 ### 3. Sign in with GitHub
 
@@ -144,7 +144,7 @@ JDK 21 and Android SDK are required.
 ```bash
 ./gradlew :app:test
 ./gradlew :app:assembleRelease -PtickhubDevBuild=true \
-  -PversionName=1.0.11-dev-local -PversionCode=1
+  -PversionName=1.0.12-dev-local -PversionCode=1
 ```
 
 `-PtickhubDevBuild=true` uses the debug signing key and never touches the production key; it is for local debugging only. Official releases are produced by pushing a tag, which triggers GitHub Actions to run tests, verify critical R8 keep rules, sign, and publish.

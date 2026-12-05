@@ -49,7 +49,7 @@ on:
 
 从 [Releases](https://github.com/luxxcas/TickHub/releases) 下载最新 APK，需要 Android 8.0 以上。
 
-> 当前 1.0.11 重新签名过，旧版无法直接覆盖安装。请先卸载旧版本，再安装当前 1.0.11。卸载会清空本地规则和登录态。
+> 1.0.11 更换过签名：从 1.0.10 或更早版本升级请先卸载旧版本；1.0.11 及之后可直接覆盖安装。卸载会清空本地规则和登录态。
 
 ### 3. 登录 GitHub
 
@@ -144,7 +144,7 @@ app/src/main/java/com/luxxcas/tickhub/
 ```bash
 ./gradlew :app:test
 ./gradlew :app:assembleRelease -PtickhubDevBuild=true \
-  -PversionName=1.0.11-dev-local -PversionCode=1
+  -PversionName=1.0.12-dev-local -PversionCode=1
 ```
 
 `-PtickhubDevBuild=true` 使用 debug 签名，不会触碰正式密钥，仅供本地调试。正式发布由 tag 推送触发 GitHub Actions，自动跑单测、校验关键 R8 keep 规则、签名并发布。

@@ -7,8 +7,11 @@ import androidx.lifecycle.viewModelScope
 import com.luxxcas.tickhub.di.AppGraph
 import com.luxxcas.tickhub.scheduler.StartupMaintenance
 import com.luxxcas.tickhub.util.L10n
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** App settings, startup maintenance (timezone/alarms/catch-up) and holidays. */
@@ -25,6 +28,28 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
     val debugLogFlow: StateFlow<Boolean> get() = c.debugLogFlow
     // SettingsScreen also shows theme switch and logout (shared state via container).
     val themeMode: StateFlow<Int> get() = c.themeMode
+
+    private val _updateState = MutableStateFlow<UpdateState>(UpdateState.Idle)
+    val updateState: StateFlow<UpdateState> = _updateState
+
+    fun checkUpdate() {
+        if (_updateState.value == UpdateState.Checking) return
+        _updateState.value = UpdateState.Checking
+        viewModelScope.launch {
+            val state = withContext(Dispatchers.IO) {
+                val release = runCatching { UpdateChecker.latest() }.getOrNull()
+                when {
+                    release == null -> UpdateState.Failed
+                    UpdateChecker.isNewer(release.version, com.luxxcas.tickhub.BuildConfig.VERSION_NAME) ->
+                        UpdateState.Available(release)
+                    else -> UpdateState.UpToDate
+                }
+            }
+            _updateState.value = state
+        }
+    }
+
+    fun resetUpdateState() { _updateState.value = UpdateState.Idle }
 
     fun cycleTheme() = c.settings.cycleTheme()
 
@@ -89,4 +114,12 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
     companion object {
         private const val APP_READY_THROTTLE_MS = 60_000L
     }
+}
+
+sealed interface UpdateState {
+    data object Idle : UpdateState
+    data object Checking : UpdateState
+    data class Available(val release: UpdateChecker.Release) : UpdateState
+    data object UpToDate : UpdateState
+    data object Failed : UpdateState
 }
