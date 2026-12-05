@@ -17,6 +17,7 @@ import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Checkbox
 import top.yukonga.miuix.kmp.basic.Switch
+import top.yukonga.miuix.kmp.basic.SwitchDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.theme.LocalDismissState
@@ -43,6 +44,11 @@ fun AppSwitch(
             onCheckedChange(it)
             Haptics.tick(context)
         },
+        // Miuix defaults the OFF track to `secondary`; TickHub uses blue as
+        // `secondary` elsewhere, so pin the OFF track to a neutral gray.
+        colors = SwitchDefaults.switchColors(
+            uncheckedTrackColor = MiuixTheme.colorScheme.surfaceContainerHighest,
+        ),
         modifier = modifier.semantics {
             contentDescription = description
             stateDescription = stateLabel

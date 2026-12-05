@@ -78,6 +78,7 @@ object L10n {
         "成功" to "Success", "失败" to "Failed", "跳过" to "Skipped", "补触发" to "Catch-up",
         "执行中" to "Running", "工作流" to "Workflow", "设置" to "Settings", "仓库" to "Repos",
         "规则" to "Rules", "历史" to "History", "未登录" to "Not signed in",
+        "仓库纳管" to "Managed repos",
         "重新获取设备码" to "New code", "确认触发" to "Trigger",
         "确认立即触发" to "Trigger", "未分类" to "Uncategorized",
         "私有" to "Private", "公开" to "Public", "头像" to "Avatar",

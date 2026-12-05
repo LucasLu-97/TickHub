@@ -382,16 +382,25 @@ fun SettingsScreen(vm: SettingsViewModel, onOpenLogs: (() -> Unit)? = null) {
                     color = scheme.onSurfaceVariantSummary,
                 )
                 Spacer(Modifier.height(8.dp))
-                Button(
-                    onClick = { Haptics.tick(context); vm.checkUpdate() },
-                    enabled = update !is UpdateState.Checking,
-                    colors = ButtonDefaults.buttonColorsPrimary(),
-                ) {
-                    Text(
-                        if (update is UpdateState.Checking) t("正在检查更新…") else t("检查更新"),
-                    )
+                Row {
+                    Button(
+                        onClick = { Haptics.tick(context); vm.checkUpdate() },
+                        enabled = update !is UpdateState.Checking,
+                        colors = ButtonDefaults.buttonColorsPrimary(),
+                        modifier = Modifier.weight(1f).padding(end = 4.dp),
+                    ) {
+                        Text(
+                            if (update is UpdateState.Checking) t("正在检查更新…") else t("检查更新"),
+                            maxLines = 1,
+                        )
+                    }
+                    Button(
+                        onClick = { Haptics.tick(context); openUrl(context, UpdateChecker.PROJECT_URL) },
+                        modifier = Modifier.weight(1f).padding(start = 4.dp),
+                    ) {
+                        Text(t("项目地址"), maxLines = 1)
+                    }
                 }
-                Spacer(Modifier.height(8.dp))
                 when (update) {
                     is UpdateState.Available -> {
                         Text(
@@ -399,15 +408,19 @@ fun SettingsScreen(vm: SettingsViewModel, onOpenLogs: (() -> Unit)? = null) {
                             style = MiuixTheme.textStyles.body2,
                             color = scheme.primary,
                         )
-                        TextButton(
-                            text = t("查看更新日志"),
-                            onClick = { Haptics.tick(context); showReleaseNotes = true },
-                            colors = ButtonDefaults.textButtonColorsPrimary(),
-                        )
-                        TextButton(
-                            text = t("在浏览器打开"),
-                            onClick = { Haptics.tick(context); openUrl(context, update.release.url) },
-                        )
+                        Row {
+                            TextButton(
+                                text = t("查看更新日志"),
+                                onClick = { Haptics.tick(context); showReleaseNotes = true },
+                                colors = ButtonDefaults.textButtonColorsPrimary(),
+                                modifier = Modifier.weight(1f),
+                            )
+                            TextButton(
+                                text = t("在浏览器打开"),
+                                onClick = { Haptics.tick(context); openUrl(context, update.release.url) },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
                     }
                     UpdateState.UpToDate -> Text(
                         t("已是最新版本"),
@@ -421,12 +434,6 @@ fun SettingsScreen(vm: SettingsViewModel, onOpenLogs: (() -> Unit)? = null) {
                     )
                     else -> Unit
                 }
-                Spacer(Modifier.height(8.dp))
-                TextButton(
-                    text = t("项目地址"),
-                    onClick = { Haptics.tick(context); openUrl(context, UpdateChecker.PROJECT_URL) },
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
-                )
             }
             Spacer(Modifier.height(24.dp))
 

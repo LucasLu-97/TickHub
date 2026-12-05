@@ -102,7 +102,7 @@ fun ReposScreen(vm: RepoViewModel) {
         topBar = {
             SmallTopAppBar(
                 color = MiuixTheme.colorScheme.background,
-                title = user ?: t("未登录"),
+                title = t("仓库纳管"),
                 actions = {
                     if (multiSelect) {
                         TextButton(
