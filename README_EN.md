@@ -94,6 +94,7 @@ flowchart LR
 - **AlarmManager only wakes the app**: lost alarms are repaired on app start, boot, or timezone changes.
 - **WorkManager handles background execution**: network constraints, retries, and process-death recovery are built in.
 - **State transitions are centralized**: scheduling, retries, catch-up, and manual triggers cannot overwrite each other.
+- **One UI kit**: built entirely with [Miuix](https://github.com/compose-miuix-ui/miuix) components for navigation, switches, cards, dialogs and pull-to-refresh.
 
 ## Scope and limits
 

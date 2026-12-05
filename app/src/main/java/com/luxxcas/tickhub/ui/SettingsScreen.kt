@@ -10,6 +10,7 @@ import android.os.PowerManager
 import android.provider.Settings
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -150,7 +151,7 @@ fun SettingsScreen(vm: SettingsViewModel, onOpenLogs: (() -> Unit)? = null) {
                 .padding(top = 4.dp, bottom = 88.dp)
                 .verticalScroll(rememberScrollState()),
         ) {
-            Card(modifier = Modifier.fillMaxWidth()) {
+            Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(16.dp)) {
                 Text(t("后台运行"), style = MiuixTheme.textStyles.title4)
                 Spacer(Modifier.height(8.dp))
                 Text(
@@ -182,7 +183,7 @@ fun SettingsScreen(vm: SettingsViewModel, onOpenLogs: (() -> Unit)? = null) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 val alarmManager = context.getSystemService(android.app.AlarmManager::class.java)
                 val canExact = remember(resumeTick) { alarmManager?.canScheduleExactAlarms() == true }
-                Card(modifier = Modifier.fillMaxWidth()) {
+                Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(16.dp)) {
                     Text(t("精确闹钟"), style = MiuixTheme.textStyles.title4)
                     Spacer(Modifier.height(8.dp))
                     Text(
@@ -202,7 +203,7 @@ fun SettingsScreen(vm: SettingsViewModel, onOpenLogs: (() -> Unit)? = null) {
             }
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !notificationGranted) {
-                Card(modifier = Modifier.fillMaxWidth()) {
+                Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(16.dp)) {
                     Text(t("通知权限"), style = MiuixTheme.textStyles.title4)
                     Spacer(Modifier.height(8.dp))
                     Text(
@@ -219,7 +220,7 @@ fun SettingsScreen(vm: SettingsViewModel, onOpenLogs: (() -> Unit)? = null) {
                 Spacer(Modifier.height(16.dp))
             }
 
-            Card(modifier = Modifier.fillMaxWidth()) {
+            Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(t("执行状态监测"), style = MiuixTheme.textStyles.title4)
@@ -238,7 +239,7 @@ fun SettingsScreen(vm: SettingsViewModel, onOpenLogs: (() -> Unit)? = null) {
             }
             Spacer(Modifier.height(16.dp))
 
-            Card(modifier = Modifier.fillMaxWidth()) {
+            Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(t("执行结果通知"), style = MiuixTheme.textStyles.title4)
@@ -257,7 +258,7 @@ fun SettingsScreen(vm: SettingsViewModel, onOpenLogs: (() -> Unit)? = null) {
             }
             Spacer(Modifier.height(16.dp))
 
-            Card(modifier = Modifier.fillMaxWidth()) {
+            Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(t("触感反馈"), style = MiuixTheme.textStyles.title4)
@@ -277,7 +278,7 @@ fun SettingsScreen(vm: SettingsViewModel, onOpenLogs: (() -> Unit)? = null) {
             Spacer(Modifier.height(16.dp))
 
             // China-only statutory holiday calendar — directly above debug log.
-            Card(modifier = Modifier.fillMaxWidth()) {
+            Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(t("中国法定节假日"), style = MiuixTheme.textStyles.title4)
@@ -303,7 +304,7 @@ fun SettingsScreen(vm: SettingsViewModel, onOpenLogs: (() -> Unit)? = null) {
 
             // 开关与日志入口合并：点左侧文字区进入日志页，右侧开关独立切换。
             val openLogsLabel = t("打开调试日志")
-            Card(modifier = Modifier.fillMaxWidth()) {
+            Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(
                         modifier = Modifier
@@ -336,7 +337,7 @@ fun SettingsScreen(vm: SettingsViewModel, onOpenLogs: (() -> Unit)? = null) {
             }
             Spacer(Modifier.height(16.dp))
 
-            Card(modifier = Modifier.fillMaxWidth()) {
+            Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(16.dp)) {
                 Text(t("网络恢复机制"), style = MiuixTheme.textStyles.title4)
                 Spacer(Modifier.height(8.dp))
                 Text(
@@ -348,7 +349,7 @@ fun SettingsScreen(vm: SettingsViewModel, onOpenLogs: (() -> Unit)? = null) {
             Spacer(Modifier.height(16.dp))
 
             val curLang by L10n.lang.collectAsState()
-            Card(modifier = Modifier.fillMaxWidth()) {
+            Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(16.dp)) {
                 Text(t("语言"), style = MiuixTheme.textStyles.title4)
                 Spacer(Modifier.height(8.dp))
                 Row {
@@ -372,7 +373,7 @@ fun SettingsScreen(vm: SettingsViewModel, onOpenLogs: (() -> Unit)? = null) {
             Spacer(Modifier.height(16.dp))
 
             // About: version, update check with release notes, project link.
-            Card(modifier = Modifier.fillMaxWidth()) {
+            Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(16.dp)) {
                 Text(t("关于"), style = MiuixTheme.textStyles.title4)
                 Spacer(Modifier.height(4.dp))
                 Text(

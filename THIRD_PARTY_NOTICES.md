@@ -32,7 +32,8 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 | 组件 | 项目链接 | 用途 |
 | --- | --- | --- |
-| Jetpack Compose / Material3 | <https://developer.android.com/jetpack/compose> · <https://developer.android.com/jetpack/androidx/releases/compose-material3> | UI 工具包与 Material Design 3 组件 |
+| Jetpack Compose | <https://developer.android.com/jetpack/compose> | UI 工具包基础 |
+| Miuix | <https://github.com/compose-miuix-ui/miuix> | HyperOS 风格 Compose UI 组件库 |
 | WorkManager / Room | <https://developer.android.com/jetpack/androidx/releases/work> · <https://developer.android.com/jetpack/androidx/releases/room> | 后台任务调度与本地数据库（经 WorkManager 传递引入） |
 | OkHttp | <https://github.com/square/okhttp> | HTTPS 网络请求 |
 | kotlinx.serialization | <https://github.com/Kotlin/kotlinx.serialization> | Kotlin 原生序列化 |

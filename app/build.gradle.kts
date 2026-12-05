@@ -24,7 +24,13 @@ val githubClientId = (project.findProperty("githubClientId") as? String)
 
 android {
     namespace = "com.luxxcas.tickhub"
-    compileSdk = libs.versions.compileSdk.get().toInt()
+    // Miuix 0.9.5-rc04 declares minCompileSdk 37.2; AGP 9 models that as a
+    // minor API level instead of a single integer.
+    compileSdk {
+        version = release(libs.versions.compileSdk.get().toInt()) {
+            minorApiLevel = 2
+        }
+    }
 
     defaultConfig {
         applicationId = "com.luxxcas.tickhub"
