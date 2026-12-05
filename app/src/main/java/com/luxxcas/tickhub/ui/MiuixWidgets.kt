@@ -2,9 +2,16 @@ package com.luxxcas.tickhub.ui
 
 import com.luxxcas.tickhub.util.t
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
@@ -131,27 +138,65 @@ fun AppTextButton(
     )
 }
 
-/** Compact selectable pill built from Miuix Button (Miuix has no FilterChip). */
+/**
+ * Lightweight single/multi-choice option: just text with a thin indicator
+ * when selected. No filled rounded rectangle — dense forms with many options
+ * looked crowded when every choice was a button-sized block.
+ */
 @Composable
-fun ChoiceChip(
+fun ChoiceText(
     text: String,
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val scheme = MiuixTheme.colorScheme
-    Button(
-        onClick = onClick,
-        modifier = modifier,
-        minWidth = 48.dp,
-        minHeight = 36.dp,
-        colors = ButtonDefaults.buttonColors(
-            color = if (selected) scheme.primaryContainer else scheme.surfaceContainerHigh,
-            contentColor = if (selected) scheme.onPrimaryContainer else scheme.onSurfaceContainer,
-        ),
+    val context = LocalContext.current
+    Column(
+        modifier = modifier
+            .clickable(role = androidx.compose.ui.semantics.Role.RadioButton) {
+                onClick()
+                Haptics.tick(context)
+            }
+            .padding(horizontal = 8.dp, vertical = 8.dp),
+        horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
     ) {
-        Text(text, maxLines = 1, style = MiuixTheme.textStyles.body2)
+        Text(
+            text,
+            maxLines = 1,
+            color = if (selected) scheme.primary else scheme.onSurfaceVariantSummary,
+            style = MiuixTheme.textStyles.body2,
+            fontWeight = if (selected) androidx.compose.ui.text.font.FontWeight.Medium else null,
+        )
+        Spacer(Modifier.height(4.dp))
+        Box(
+            Modifier
+                .height(2.dp)
+                .width(20.dp)
+                .background(if (selected) scheme.primary else androidx.compose.ui.graphics.Color.Transparent)
+        )
     }
+}
+
+/** Plain text action link (no filled button) for inline edits. */
+@Composable
+fun ActionText(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    val context = LocalContext.current
+    Text(
+        text,
+        modifier = modifier.clickable(enabled = enabled, role = androidx.compose.ui.semantics.Role.Button) {
+            onClick()
+            Haptics.tick(context)
+        }
+            .padding(horizontal = 8.dp, vertical = 8.dp),
+        color = if (enabled) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.disabledPrimary,
+        style = MiuixTheme.textStyles.body2,
+    )
 }
 
 /** Miuix window-level confirmation dialog. */

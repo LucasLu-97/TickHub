@@ -272,16 +272,16 @@ private fun RepoCardContent(
         if (expanded) {
             Spacer(Modifier.height(8.dp))
             workflows.forEach { wf ->
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 2.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 6.dp)) {
                     AppCheckbox(
                         checked = selectedIds.contains(wf.id),
                         onCheckedChange = { onWorkflowToggle(wf.id, it); cardHaptic() },
                     )
-                    Spacer(Modifier.padding(horizontal = 6.dp))
+                    Spacer(Modifier.padding(horizontal = 8.dp))
                     Text(wf.name, style = MiuixTheme.textStyles.body2, modifier = Modifier.weight(1f))
-                    AppTextButton(
-                        text = t("立即触发"),
-                        onClick = { onTriggerWorkflow(wf); cardHaptic() },
+                    ActionText(
+                        text = t("触发"),
+                        onClick = { onTriggerWorkflow(wf) },
                     )
                 }
             }

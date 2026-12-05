@@ -96,31 +96,31 @@ fun RuleEditScreen(
             Text(t("还没有纳管的工作流。请先在「仓库」页勾选工作流。"), color = MiuixTheme.colorScheme.error)
         }
         grouped.forEach { (repoId, wfs) ->
-            AppTextButton(
+            ActionText(
                 text = "${repoLabel(repoId)}  (${wfs.size})  ${if (expandedRepo == repoId) "▾" else "▸"}",
                 onClick = {
                     clearError()
                     expandedRepo = if (expandedRepo == repoId) null else repoId
-                    Haptics.tick(context)
                 },
+                modifier = Modifier.padding(vertical = 2.dp),
             )
             if (expandedRepo == repoId) {
                 wfs.chunked(3).forEach { row ->
-                    Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
+                    Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
                         row.forEach { wf ->
-                            ChoiceChip(
+                            ChoiceText(
                                 text = wf.name,
                                 selected = selectedIds.contains(wf.id),
                                 onClick = {
                                     clearError()
                                     selectedIds = if (selectedIds.contains(wf.id)) selectedIds - wf.id else selectedIds + wf.id
-                                    Haptics.tick(context)
                                 },
-                                modifier = Modifier.weight(1f).padding(end = 4.dp),
+                                modifier = Modifier.weight(1f),
                             )
                         }
                         repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
                     }
+                    Spacer(Modifier.height(4.dp))
                 }
             }
         }
@@ -129,18 +129,17 @@ fun RuleEditScreen(
         Text(t("② 触发时间（可添加多个时段）"), style = MiuixTheme.textStyles.title4)
         Spacer(Modifier.height(8.dp))
         timeSlots.forEachIndexed { idx, slot ->
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 2.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 4.dp)) {
                 Text(t("时间") + " ${idx + 1}: $slot", style = MiuixTheme.textStyles.body1, modifier = Modifier.weight(1f))
-                AppTextButton(
+                ActionText(
                     text = t("修改"),
-                    onClick = { clearError(); editingSlotIndex = idx; Haptics.tick(context) },
+                    onClick = { clearError(); editingSlotIndex = idx },
                 )
                 if (timeSlots.size > 1) {
-                    AppTextButton(
+                    ActionText(
                         text = t("移除"),
                         onClick = {
                             clearError()
-                            Haptics.tick(context)
                             timeSlots = timeSlots.filterIndexed { i, _ -> i != idx }.distinct().sorted()
                         },
                     )
@@ -149,7 +148,7 @@ fun RuleEditScreen(
         }
         // 23 点后不再回绕成 00:00：最后一个时段已到 23 点时禁用新增。
         val canAddSlot = (timeSlots.map { parseHour(it) }.maxOrNull() ?: -1) < 23
-        AppTextButton(
+        ActionText(
             text = t("＋ 添加时间段"),
             onClick = {
                 clearError()
@@ -157,9 +156,9 @@ fun RuleEditScreen(
                 if (nextHour in 0..23) {
                     timeSlots = (timeSlots + "${nextHour.toString().padStart(2, '0')}:00").distinct().sorted()
                 }
-                Haptics.tick(context)
             },
             enabled = canAddSlot,
+            modifier = Modifier.padding(top = 4.dp),
         )
         Spacer(Modifier.height(16.dp))
 
@@ -167,50 +166,53 @@ fun RuleEditScreen(
         Spacer(Modifier.height(8.dp))
         // FlowRow: chips size to their own text and wrap only when needed,
         // so long translations never get squeezed into two-line chips.
-        FlowRow(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
+        FlowRow(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(4.dp)) {
             RuleType.entries.filter { it != RuleType.WEEKDAYS }.forEach { tp ->
-                ChoiceChip(
+                ChoiceText(
                     text = t(RULE_TYPE_LABELS[tp] ?: tp.name),
                     selected = type == tp,
-                    onClick = { clearError(); type = tp; Haptics.tick(context) },
+                    onClick = { clearError(); type = tp },
                 )
             }
         }
+        Spacer(Modifier.height(4.dp))
         Text(
-            t("法定工作日/节假日仅中国用户可用：请先在设置开启「中国法定节假日」。非中国地区不支持此周期。"),
+            t("法定工作日/节假日仅中国用户可用"),
             style = MiuixTheme.textStyles.footnote2,
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary
         )
         when (type) {
-            RuleType.ONCE -> AppTextButton(
+            RuleType.ONCE -> ActionText(
                 text = t("日期：") + "$onceDate  " + t("修改"),
-                onClick = { clearError(); Haptics.tick(context); dateTarget = "once"; showDate = true },
+                onClick = { clearError(); dateTarget = "once"; showDate = true },
+                modifier = Modifier.padding(top = 4.dp),
             )
             RuleType.WEEKLY -> {
+                Spacer(Modifier.height(6.dp))
                 Text(t("选择星期（可多选）"), style = MiuixTheme.textStyles.subtitle)
                 Row(modifier = Modifier.fillMaxWidth()) {
                     (1..7).forEach { d ->
-                        ChoiceChip(
+                        ChoiceText(
                             text = t(WEEKDAY_LABELS[d] ?: d.toString()),
                             selected = selectedDays.contains(d),
                             onClick = {
                                 clearError()
                                 selectedDays = if (selectedDays.contains(d)) selectedDays - d else selectedDays + d
-                                Haptics.tick(context)
                             },
-                            modifier = Modifier.weight(1f).padding(end = 2.dp),
+                            modifier = Modifier.weight(1f),
                         )
                     }
                 }
             }
             RuleType.EVERY_N_DAYS -> {
-                AppTextButton(
+                ActionText(
                     text = t("每隔 ") + "$interval" + t(" 天（1=每天）") + "  " + t("修改"),
-                    onClick = { clearError(); Haptics.tick(context); showInterval = true },
+                    onClick = { clearError(); showInterval = true },
+                    modifier = Modifier.padding(top = 4.dp),
                 )
-                AppTextButton(
+                ActionText(
                     text = t("起始日期：") + "$startDate  " + t("修改"),
-                    onClick = { clearError(); Haptics.tick(context); dateTarget = "start"; showDate = true },
+                    onClick = { clearError(); dateTarget = "start"; showDate = true },
                 )
             }
             else -> Unit
@@ -219,12 +221,12 @@ fun RuleEditScreen(
 
         Text(t("④ 随机漂移（规避签到规律检测）"), style = MiuixTheme.textStyles.title4)
         Spacer(Modifier.height(8.dp))
-        FlowRow(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
+        FlowRow(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(4.dp)) {
             listOf(0, 10, 30, 60).forEach { d ->
-                ChoiceChip(
+                ChoiceText(
                     text = if (d == 0) t("不漂移") else "$d" + t("分"),
                     selected = driftMinutes == d,
-                    onClick = { clearError(); driftMinutes = d; Haptics.tick(context) },
+                    onClick = { clearError(); driftMinutes = d },
                 )
             }
         }
